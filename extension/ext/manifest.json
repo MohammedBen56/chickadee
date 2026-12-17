@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Chickadee",
   "version": "1.6.0",
-  "description": "Reads any web page or PDF aloud in a natural voice, highlighting each sentence as it goes. Runs fully on your device.",
+  "description": "Reads any web page, PDF or EPUB aloud in a natural voice, highlighting each sentence as it goes. Runs fully on your device.",
   "permissions": [
     "activeTab",
     "scripting",

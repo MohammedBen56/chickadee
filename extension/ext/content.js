@@ -12,15 +12,17 @@
   const HL_WORD = 'kokoro-word';
   // Running inside Chickadee's own PDF page (pdf.html) rather than on a website.
   const PDF_MODE = document.documentElement.dataset.chickadeePdf === '1';
-  // The PDF page marks up its text with reading hints (data-kl-skip, data-kl-join).
-  const HINTS = PDF_MODE;
+  // Running inside Chickadee's own EPUB page (epub.html): one long page of chapters.
+  const EPUB_MODE = document.documentElement.dataset.chickadeeEpub === '1';
+  // Both pages mark up their text with reading hints (data-kl-skip, data-kl-join).
+  const HINTS = PDF_MODE || EPUB_MODE;
   let sentences = [];      // [{ text, range, block }]
   let frame = null, bar = null, playing = false, curIdx = -1;
 
   /* ---------- collect sentences as live-DOM ranges ---------- */
   function pickRoot() {
-    // Chickadee's PDF page names its document's container, so the toolbar's text
-    // can't win on a one-page PDF.
+    // Chickadee's PDF and EPUB pages name their document's container, so neither the
+    // toolbar's text (a one-page PDF) nor a chapter's own <article> can win.
     if (HINTS) { const r = document.querySelector('[data-chickadee-root]'); if (r) return r; }
     const cands = [document.querySelector('article'), document.querySelector('main'),
                    document.querySelector('[role="main"]'), document.body].filter(Boolean);
@@ -53,7 +55,7 @@
     });
     // Flatten every text node into one string, remembering where each node starts,
     // so a sentence that spans <em>/<a> boundaries still becomes one Range.
-    // PDF hints (set by pdfviewer.js; never read on web pages):
+    // PDF/EPUB hints (set by pdfviewer.js and epubviewer.js; never read on web pages):
     //   join="0" glue to the next run, join="hy" drop a line-end hyphen and glue,
     //   join="br" end the sentence here (paragraph or heading), "\n" marks it in `full`.
     const segs = [];
@@ -353,9 +355,15 @@
   //  2. the element still under the pointer (:hover), its first sentence in view;
   //  3. otherwise the first sentence in view: the click was in the viewport, so
   //     this lands within a paragraph or two of it.
-  const inView = (i) => boxes[i].some(bx => bx.b > scrollY + 8 && bx.t < scrollY + innerHeight);
+  function viewTop() {
+    // (the EPUB page's toolbar stays pinned over the top of the window)
+    const pinned = EPUB_MODE && document.getElementById('kl-top');
+    return scrollY + 8 + (pinned ? pinned.getBoundingClientRect().bottom : 0);
+  }
+  const inView = (i, top = viewTop()) => boxes[i].some(bx => bx.b > top && bx.t < scrollY + innerHeight);
   function firstVisibleSentence(among = sentences.map((_, i) => i)) {
-    for (const i of among) if (inView(i)) return i;
+    const top = viewTop();
+    for (const i of among) if (inView(i, top)) return i;
     return among.length ? among[0] : 0;
   }
   function sentenceFromPage() {
@@ -406,7 +414,8 @@
     sentences = collect();
     if (!sentences.length) { alert('Chickadee: no readable text found on this page.'); return; }
     cacheBoxes();
-    startIndex = startAt ? startAt() : 0;
+    // A book is read from the page on screen, not from its title page.
+    startIndex = startAt ? startAt() : EPUB_MODE ? firstVisibleSentence() : 0;
     addEventListener('resize', cacheBoxes, { passive: true });
     ensureStyle();
     makeBar();
@@ -482,9 +491,9 @@
     else if (action === 'STOP') stop();
   }
 
-  // In the PDF page, the viewer owns messaging (it must hold commands until the
-  // document is laid out) and calls handle() itself.
-  if (PDF_MODE) { window.__chickadeeReader = { handle }; return; }
+  // In the PDF and EPUB pages, the viewer owns messaging (it must hold commands
+  // until the document is laid out) and calls handle() itself.
+  if (PDF_MODE || EPUB_MODE) { window.__chickadeeReader = { handle }; return; }
 
   chrome.runtime.onMessage.addListener((req, _s, respond) => {
     if (req.action === 'PING') { respond({ ok: true }); return; }

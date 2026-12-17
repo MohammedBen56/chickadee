@@ -87,12 +87,15 @@ $('read').onclick = async () => {
     : 'Chickadee can’t read this page' + (r?.error ? ` (${r.error})` : '') + '.';
 };
 
-// Chickadee's PDF viewer in a new tab, for files on disk.
-$('open-pdf').onclick = (e) => {
-  e.preventDefault();
-  chrome.tabs.create({ url: chrome.runtime.getURL('pdf.html') });
-  window.close();
-};
+// Chickadee's PDF and EPUB viewers in a new tab, for files on disk. (Chrome
+// downloads an EPUB rather than showing it, so the EPUB viewer is the only way in.)
+for (const [id, page] of [['open-pdf', 'pdf.html'], ['open-epub', 'epub.html']]) {
+  $(id).onclick = (e) => {
+    e.preventDefault();
+    chrome.tabs.create({ url: chrome.runtime.getURL(page) });
+    window.close();
+  };
+}
 
 // Shortcuts. They are declared in the manifest as chrome.commands, which means
 // the user can rebind them at chrome://extensions/shortcuts. Show whatever is

@@ -116,3 +116,18 @@ await esbuild.build({
   legalComments: 'none'
 });
 console.log('built ext/pdfviewer.bundle.js');
+
+// The EPUB viewer page (epub.html). No dependencies: zip.js inflates with the
+// browser's own DecompressionStream.
+await esbuild.build({
+  entryPoints: ['src/epubviewer.js'],
+  bundle: true,
+  format: 'esm',
+  platform: 'browser',
+  target: 'chrome120',
+  minify: true,
+  outfile: 'ext/epubviewer.bundle.js',
+  logLevel: 'warning',
+  legalComments: 'none'
+});
+console.log('built ext/epubviewer.bundle.js');

@@ -57,6 +57,34 @@ there. Instead:
 - Known gaps: scanned PDFs (no text layer; would need OCR), and figure labels in the
   content stream between two halves of a sentence get read in that order.
 
+## EPUBs
+Chrome downloads an EPUB instead of showing it, so there is no tab to inject into.
+The popup's **Open an EPUB…** opens `epub.html` in its own tab (file picker or
+drag-and-drop); the book is read with the File API and never leaves the machine.
+- **`src/zip.js`** — a small ZIP reader. It inflates entries with the browser's own
+  `DecompressionStream`, so there is no library and no worker (the extension page's
+  CSP blocks the `blob:` workers that zip libraries start).
+- **`ext/epub.html` + `src/epubviewer.js`** — follows `container.xml` to the package,
+  lays out every spine item in order as one long page, and builds the **Contents**
+  menu from the EPUB 3 nav document (or the EPUB 2 NCX). Chapters are sanitised
+  before they are shown: scripts, styles, forms, frames, event handlers and anything
+  that would load from the network are dropped, ids are prefixed per chapter and
+  internal links rewritten to them, and pictures come from the zip as `blob:` URLs.
+  The book's own CSS is not used; it is set in Chickadee's typography.
+- `content.js` reads it like any page (`data-chickadee-epub` turns on the hints).
+  Before that, the viewer annotates the text: footnote markers, page-break numbers,
+  ruby, SVG and MathML are skipped (`data-kl-skip`); a drop cap or `1<sup>st</sup>`
+  is glued (`data-kl-join="0"`); and every paragraph, heading, list item, table cell
+  and `<br>` ends the sentence (`data-kl-join="br"`), so a title or a verse line
+  without a full stop isn't run into the next one. Spine items marked
+  `linear="no"` are shown but read past.
+- **Read aloud** (and Alt+R) starts at the first sentence on screen, not the title
+  page. The place in each book (chapter + paragraph at the top of the window) is
+  kept in `chrome.storage.local` for the 50 most recent books and restored on reopen.
+- Known gaps: DRM-protected books (detected from `META-INF/encryption.xml` and
+  refused with a message), fixed-layout books lose their page layout, and the
+  book's CSS classes (small caps, custom indents) are not applied.
+
 ## Config, and why
 `fp32` on `webgpu`, model `onnx-community/Kokoro-82M-v1.0-ONNX`. Measured alternatives:
 q8-on-webgpu is **numerically corrupt** (garbled audio, 0.19x realtime) and every wasm

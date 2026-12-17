@@ -11,6 +11,7 @@ extension/ext/vendor/*.wasm
 extension/ext/vendor/*.mjs
 extension/ext/paradee/*.onnx
 extension/ext/pdfviewer.bundle.js
+extension/ext/epubviewer.bundle.js
 extension/ext/vendor/pdfjs/
 
 # Claude Code personal overrides
