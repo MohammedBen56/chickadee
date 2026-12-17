@@ -68,6 +68,9 @@ kbd{border:1px solid var(--ink);border-radius:3px;padding:1px 5px;
 .foot .ctx{text-align:center;margin-bottom:8px}
 .note{color:var(--meta);font-size:10.5px;line-height:1.5;margin-top:6px}
 .priv{text-align:center;color:var(--meta);font-size:10.5px;line-height:1.55}
+label.row{display:flex;justify-content:space-between;align-items:baseline}
+#pause-val{letter-spacing:.04em;text-transform:none;color:var(--ink);font-size:11px}
+input[type=range]{width:100%;margin:2px 0 0;accent-color:var(--ink);cursor:pointer}
 </style></head><body>
 
 <div class="hero">
@@ -137,6 +140,12 @@ kbd{border:1px solid var(--ink);border-radius:3px;padding:1px 5px;
       <option value="1.25">1.25×</option><option value="1.5">1.5×</option>
       <option value="1.75">1.75×</option><option value="2">2×</option>
     </select>
+  </div>
+
+  <div class="field">
+    <label class="row" for="pause"><span>Pause between sentences</span><span id="pause-val">Natural</span></label>
+    <input type="range" id="pause" min="0" max="11" step="1" value="7">
+    <div class="note">Paragraphs too. Natural is the voice's own pause, about 0.8 s; None goes straight on.</div>
   </div>
 
   <button id="read">Read this page</button>

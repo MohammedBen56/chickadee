@@ -2,7 +2,7 @@ const $ = (id) => document.getElementById(id);
 // engine 'auto' means the user has not picked a model, which reads with Paradee.
 // Kokoro is used only when picked, on a computer with WebGPU. The engine page
 // makes the same check.
-const DEFAULTS = { voice: 'af_heart', speed: 1, engine: 'auto' };
+const DEFAULTS = { voice: 'af_heart', speed: 1, engine: 'auto', pause: 'natural' };
 
 async function hasWebGPU() {
   try { return !!(navigator.gpu && await navigator.gpu.requestAdapter()); }
@@ -52,6 +52,9 @@ chrome.storage.sync.get(DEFAULTS, async (s) => {
   $('engine').value = gpu && s.engine === 'kokoro' ? 'kokoro' : 'paradee';
   storedVoice = s.voice;
   $('speed').value = String(s.speed);
+  const at = PAUSES.indexOf(s.pause);
+  $('pause').value = String(at >= 0 ? at : PAUSES.indexOf('natural'));
+  showPause();
   showEngine();
 });
 
@@ -67,6 +70,20 @@ function save(ev) {
   if (ev && ev.target === $('engine')) v.engine = $('engine').value;
   chrome.storage.sync.set(v);
 }
+// Pause between sentences, and so between paragraphs: each sentence is its own clip.
+// Natural, the default, plays the model's own silence (about 0.8 s); the other stops
+// are seconds, down to none. A reader that is running applies it from the next sentence.
+const PAUSES = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 'natural', 1, 1.25, 1.5, 2];
+$('pause').max = String(PAUSES.length - 1);
+function showPause() {
+  const p = PAUSES[+$('pause').value];
+  $('pause-val').textContent = p === 'natural' ? 'Natural' : p === 0 ? 'None' : p + ' s';
+}
+$('pause').oninput = showPause;
+// Stored when the handle is let go: a drag fires many input events, and sync storage
+// allows only so many writes a minute.
+$('pause').onchange = () => chrome.storage.sync.set({ pause: PAUSES[+$('pause').value] });
+
 $('engine').onchange = save;
 $('lang').onchange = save;
 $('voice').onchange = save;

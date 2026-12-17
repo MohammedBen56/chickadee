@@ -125,14 +125,58 @@ async function synth(i) {
     : (LANG_OF[voice[0]] ? 'af_heart' : voice);
   const run = runQueue.then(() => {
     if (g !== gen) throw new Error('stale');   // the model was switched while this waited
-    // Raw model output, untouched. Trimming/normalising the leading and trailing
-    // silence was tried and reverted: it made sentence starts and ends sound wrong.
     return model.generate(sentences[i], { voice: v, speed: 1.0 }).then(async (raw) =>
       ({ raw, words: engine === 'paradee' ? await timeWords(model, sentences[i], v).catch(() => []) : [] }));
   });
   runQueue = run.catch(() => {});
   const { raw, words } = await run;
-  return { url: URL.createObjectURL(raw.toBlob()), words };
+  return { ...clipOf(raw.audio, raw.sampling_rate), words };
+}
+
+/* ---------- the pause between sentences ---------- */
+// Every model pads each sentence with silence: about 0.3 s before the speech and
+// 0.45-0.6 s after it (measured for Kokoro and Paradee), so sentences, and
+// paragraphs, are about 0.8 s apart. 'natural' (the default) plays that raw output
+// untouched. Trimming it by default was tried and reverted (starts and ends sounded
+// wrong), so it happens only when a pause is chosen in the popup: a number of seconds.
+// Then each clip keeps a short margin of its own silence around the speech, with tiny
+// fades, and the rest of the pause is waited out, so 0 runs one sentence into the next.
+let pause = 'natural';
+const LEAD_KEEP = 0.03, TAIL_KEEP = 0.06;   // seconds of the model's silence kept
+let gapTimer = 0, heldInGap = false;        // a pause in progress; paused by the user in one
+
+function clipOf(samples, sr) {
+  // where the speech is: the first and last sample above -50 dB from the clip's peak
+  let peak = 0;
+  for (let k = 0; k < samples.length; k++) { const v = Math.abs(samples[k]); if (v > peak) peak = v; }
+  const th = peak * 0.00316;
+  let first = 0, last = samples.length - 1;
+  while (first < samples.length && Math.abs(samples[first]) <= th) first++;
+  while (last > first && Math.abs(samples[last]) <= th) last--;
+  if (!peak || first >= samples.length) return { samples, sr, a: 0, b: samples.length };
+  return { samples, sr,
+    a: Math.max(0, first - Math.round(LEAD_KEEP * sr)),
+    b: Math.min(samples.length, last + 1 + Math.round(TAIL_KEEP * sr)) };
+}
+function clipUrl({ samples, sr, a, b }) {
+  // offset: seconds cut from the start, which the word timings must move back by
+  if (pause === 'natural' || (a === 0 && b === samples.length)) return { url: URL.createObjectURL(new RawAudio(samples, sr).toBlob()), offset: 0 };
+  const pcm = samples.slice(a, b);               // a copy: the cached clip stays whole
+  const fadeIn = Math.min(pcm.length, Math.round(sr * 0.005)), fadeOut = Math.min(pcm.length, Math.round(sr * 0.03));
+  if (a > 0) for (let k = 0; k < fadeIn; k++) pcm[k] *= k / fadeIn;
+  if (b < samples.length) for (let k = 0; k < fadeOut; k++) pcm[pcm.length - 1 - k] *= k / fadeOut;
+  return { url: URL.createObjectURL(new RawAudio(pcm, sr).toBlob()), offset: a / sr };
+}
+function setPause(p) {
+  const n = Number(p);
+  pause = p === 'natural' || p == null || !Number.isFinite(n) ? 'natural' : Math.min(5, Math.max(0, n));
+}
+function clearGap() { clearTimeout(gapTimer); gapTimer = 0; heldInGap = false; }
+function afterSentence() {
+  if (stopped) return;
+  const wait = pause === 'natural' ? 0 : pause - LEAD_KEEP - TAIL_KEEP;   // the margins count toward it
+  if (wait <= 0) { play(current + 1); return; }
+  gapTimer = setTimeout(() => { gapTimer = 0; play(current + 1); }, wait * 1000);
 }
 function getAudio(i) {
   if (i < 0 || i >= sentences.length) return null;
@@ -147,15 +191,21 @@ function prefetch(i) {
 
 async function play(i, resume = true) {
   if (stopped || i < 0 || i >= sentences.length) return;
+  clearGap();
   current = i;
   const g = gen;
   emit({ type: 'KL_SENTENCE', i, total: sentences.length });
-  let url, words;
-  try { ({ url, words } = await getAudio(i)); }
+  let clip;
+  try { clip = await getAudio(i); }
   catch (e) { if (g === gen) emit({ type: 'KL_STATUS', text: 'Generation failed: ' + (e.message || e) }); return; }
   if (stopped || current !== i || g !== gen) return;
+  const old = audio.src;
+  const { url, offset } = clipUrl(clip);
   audio.src = url;
+  if (old.startsWith('blob:')) URL.revokeObjectURL(old);
   audio.playbackRate = speed;
+  // word timings count from the start of the model's output, and a trimmed clip starts later
+  const words = offset ? clip.words.map((w) => ({ ...w, start: w.start - offset, end: w.end - offset })) : clip.words;
   playing = { i, words }; word = -1;
   if (!resume) { prefetch(i); return; }
   try { await audio.play(); }
@@ -255,6 +305,7 @@ async function init(payload) {
   sentences = payload.sentences || [];
   voice = payload.voice || voice;
   speed = payload.speed || speed;
+  setPause(payload.pause);
   if (!sentences.length) { emit({ type: 'KL_STATUS', text: 'No readable text found.' }); return; }
   if (!await loadModel(payload.engine)) return;
   stopped = false;
@@ -264,7 +315,7 @@ async function init(payload) {
 
 document.addEventListener('DOMContentLoaded', () => {
   audio = document.getElementById('audio');
-  audio.addEventListener('ended', () => { word = -1; emit({ type: 'KL_WORD', i: playing.i, from: -1 }); if (!stopped) play(current + 1); });
+  audio.addEventListener('ended', () => { word = -1; emit({ type: 'KL_WORD', i: playing.i, from: -1 }); afterSentence(); });
   setInterval(() => { if (!audio.paused) tick(); }, 20);
   audio.addEventListener('seeked', tick);
   audio.addEventListener('play',  () => emit({ type: 'KL_PLAYING', playing: true }));
@@ -275,14 +326,21 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!d || typeof d !== 'object') return;
     switch (d.type) {
       case 'KL_INIT':   init(d); break;
-      case 'KL_TOGGLE': audio.paused ? audio.play().catch(()=>{}) : audio.pause(); break;
+      case 'KL_TOGGLE':
+        // during a pause between sentences there is nothing playing to pause: hold the
+        // pause instead, and go on to the next sentence when play is pressed
+        if (gapTimer) { clearTimeout(gapTimer); gapTimer = 0; heldInGap = true; emit({ type: 'KL_PLAYING', playing: false }); }
+        else if (heldInGap) { heldInGap = false; play(current + 1); }
+        else audio.paused ? audio.play().catch(()=>{}) : audio.pause();
+        break;
+      case 'KL_PAUSE':  setPause(d.pause); break;
       case 'KL_NEXT':   play(current + 1); break;
       case 'KL_PREV':   play(current - 1); break;
       case 'KL_GOTO':   play(d.i); break;
       case 'KL_SPEED':  speed = d.speed; audio.playbackRate = speed; break;
       case 'KL_VOICE':  voice = d.voice; cache.clear(); play(current); break;
       case 'KL_MODEL':  switchModel(d); break;
-      case 'KL_STOP':   stopped = true; audio.pause(); audio.src = ''; break;
+      case 'KL_STOP':   stopped = true; clearGap(); audio.pause(); audio.src = ''; break;
     }
   });
   emit({ type: 'KL_READY' });

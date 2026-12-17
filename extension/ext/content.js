@@ -380,9 +380,9 @@
     ensureStyle();
     makeBar();
     if (frame) {
-      chrome.storage.sync.get({ voice: 'af_heart', speed: 1, engine: 'auto' }, (cfg) => {
+      chrome.storage.sync.get({ voice: 'af_heart', speed: 1, engine: 'auto', pause: 'natural' }, (cfg) => {
         send({ type: 'KL_INIT', sentences: sentences.map(s => s.text.slice(0, 380)),
-               voice: cfg.voice, speed: cfg.speed, engine: cfg.engine, start: startIndex });
+               voice: cfg.voice, speed: cfg.speed, engine: cfg.engine, pause: cfg.pause, start: startIndex });
       });
       return;
     }
@@ -401,9 +401,9 @@
     if (!d || typeof d !== 'object') return;
     switch (d.type) {
       case 'KL_READY':
-        chrome.storage.sync.get({ voice: 'af_heart', speed: 1, engine: 'auto' }, (cfg) => {
+        chrome.storage.sync.get({ voice: 'af_heart', speed: 1, engine: 'auto', pause: 'natural' }, (cfg) => {
           send({ type: 'KL_INIT', sentences: sentences.map(s => s.text.slice(0, 380)),
-                 voice: cfg.voice, speed: cfg.speed, engine: cfg.engine, start: startIndex });
+                 voice: cfg.voice, speed: cfg.speed, engine: cfg.engine, pause: cfg.pause, start: startIndex });
         });
         break;
       case 'KL_SENTENCE':
@@ -437,9 +437,11 @@
   });
 
   // A model or voice picked in the popup while this page is being read applies
-  // right away, from the current sentence.
+  // right away, from the current sentence; a new pause from the next one.
   chrome.storage.onChanged.addListener((ch, area) => {
-    if (area !== 'sync' || !frame || !(ch.engine || ch.voice)) return;
+    if (area !== 'sync' || !frame) return;
+    if (ch.pause) send({ type: 'KL_PAUSE', pause: ch.pause.newValue ?? 'natural' });
+    if (!(ch.engine || ch.voice)) return;
     chrome.storage.sync.get({ voice: 'af_heart', engine: 'auto' }, (cfg) =>
       send({ type: 'KL_MODEL', engine: cfg.engine, voice: cfg.voice }));
   });

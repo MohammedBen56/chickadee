@@ -77,6 +77,13 @@ engine iframe fails as `chrome-extension://invalid/`.
   The popup reads the live bindings with `chrome.commands.getAll()` and links there.
 - **Right-click any word -> "Read aloud from here"** — starts from that sentence,
   whether or not the reader is already running
+- **Pause between sentences** (popup slider): None, 0.1–0.6 s, Natural (the default), 1–2 s.
+  Each sentence is its own clip, so this is also the pause between paragraphs. Natural
+  plays the model's output untouched (about 0.8 s of its own silence for both
+  models). Any other stop trims each clip to 30 ms before and 60 ms after the speech
+  (found at -50 dB from the clip's peak, with 5/30 ms fades) and waits out the rest, so
+  None runs sentences together. A change reaches a running reader from the next sentence.
+  Play/pause during a pause holds it, then goes on to the next sentence.
 - Floating bar: prev, play/pause, next, speed, stop. Drag it by the grip (or its
   background) to move it; the spot is remembered in `chrome.storage.local`.
 
@@ -87,7 +94,8 @@ engine iframe fails as `chrome-extension://invalid/`.
 - **Silence trimming.** Kokoro pads ~310ms in front and ~490ms behind every utterance
   (measured), so back-to-back sentences had ~800ms of dead air. Trimming it, and later
   normalising it to a fixed 120/260ms, both made sentence starts and ends sound wrong.
-  Reverted to raw model output.
+  Reverted to raw model output, which is still the default ("Natural"). Shorter pauses
+  are now opt-in through the popup's pause slider, with wider margins and fades.
 - **Hover play button per paragraph.** Replaced by the right-click menu.
 
 ## Known gaps
