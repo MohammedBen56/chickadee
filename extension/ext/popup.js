@@ -73,15 +73,24 @@ $('voice').onchange = save;
 $('speed').onchange = save;
 
 // The toolbar click now opens this popup, so reading needs an explicit button.
+// It goes through background.js, which knows how to handle PDF tabs.
 $('read').onclick = async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id) return;
-  try {
-    await chrome.tabs.sendMessage(tab.id, { action: 'READ' });
-  } catch (e) {
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
-    await chrome.tabs.sendMessage(tab.id, { action: 'READ' });
-  }
+  const r = await chrome.runtime.sendMessage({ to: 'background', cmd: 'READ_TAB', tabId: tab.id })
+    .catch((e) => ({ ok: false, error: String(e?.message || e) }));
+  if (r?.ok) { window.close(); return; }
+  const err = $('read-err');
+  err.hidden = false;
+  err.textContent = /^file:/i.test(tab.url || '') || /file:\/\//.test(r?.error || '')
+    ? 'To read files on this computer, turn on “Allow access to file URLs” for Chickadee at chrome://extensions — or use “Open a PDF” below.'
+    : 'Chickadee can’t read this page' + (r?.error ? ` (${r.error})` : '') + '.';
+};
+
+// Chickadee's PDF viewer in a new tab, for files on disk.
+$('open-pdf').onclick = (e) => {
+  e.preventDefault();
+  chrome.tabs.create({ url: chrome.runtime.getURL('pdf.html') });
   window.close();
 };
 

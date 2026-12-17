@@ -1,0 +1,75 @@
+<!doctype html>
+<html data-chickadee-pdf="1"><head><meta charset="utf-8"><title>PDF — Chickadee</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:#e7e4de; --bar:#f8f6f1; --ink:#2a2724; --meta:#7a7368; --line:rgba(42,39,36,.16);
+  --err:#a33a2a;
+}
+@media (prefers-color-scheme:dark){
+  :root{ --bg:#1d1d1f; --bar:#28282b; --ink:#ecebe8; --meta:#a8a39a; --line:rgba(255,255,255,.12); --err:#ff9d8c; }
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+
+/* a <header>, so content.js never reads the toolbar aloud */
+#kl-top{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:12px;
+  padding:8px 16px;background:var(--bar);border-bottom:1px solid var(--line)}
+#kl-top img{width:22px;height:22px;border-radius:6px;flex:none}
+#kl-name{font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#kl-status{color:var(--meta);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55%}
+#kl-status.kl-error{color:var(--err);white-space:normal}
+.kl-btn{all:unset;cursor:pointer;flex:none;padding:6px 14px;border:1.5px solid var(--ink);border-radius:999px;
+  font-size:12px;letter-spacing:.06em;text-transform:uppercase}
+.kl-btn:hover{background:var(--ink);color:var(--bar)}
+.kl-btn:focus-visible{outline:2px solid #4a8be0;outline-offset:2px}
+
+#kl-pick{max-width:520px;margin:12vh auto 0;padding:40px 24px;text-align:center;
+  border:2px dashed var(--line);border-radius:14px}
+#kl-pick p{color:var(--meta);margin:0 0 18px}
+body.kl-drag #kl-pick{border-color:#4a8be0}
+#kl-file{display:none}
+
+#kl-viewer{display:flex;flex-direction:column;align-items:center;gap:14px;padding:18px 16px 140px}
+.kl-page{position:relative;flex:none;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.28);
+  --scale-round-x:1px;--scale-round-y:1px;--min-font-size:1}
+.kl-page canvas{position:absolute;inset:0;width:100%;height:100%}
+
+/* PDF.js text layer (from pdfjs-dist/web/pdf_viewer.css): transparent glyphs placed
+   over the canvas, so the text can be selected, read and highlighted */
+.textLayer{position:absolute;text-align:initial;inset:0;overflow:clip;opacity:1;line-height:1;
+  letter-spacing:normal;word-spacing:normal;text-size-adjust:none;forced-color-adjust:none;
+  transform-origin:0 0;caret-color:CanvasText;z-index:0;color-scheme:only light;
+  --text-scale-factor:calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv:calc(1 / var(--min-font-size))}
+.textLayer :is(span,br){color:transparent;position:absolute;white-space:pre;cursor:text;
+  transform-origin:0% 0%;user-select:text}
+.textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent){
+  z-index:1;--font-height:0;font-size:calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x:1;--rotate:0deg;
+  transform:rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv))}
+.textLayer .markedContent{display:contents}
+.textLayer ::selection{background:color-mix(in srgb, AccentColor, transparent 60%);color:transparent}
+.textLayer br::selection{background:transparent}
+</style></head><body>
+
+<header id="kl-top">
+  <img src="icons/icon32.png" alt="">
+  <span id="kl-name">Chickadee PDF reader</span>
+  <span id="kl-status"></span>
+  <button class="kl-btn" id="kl-read" title="Read aloud (Alt+R)">Read aloud</button>
+</header>
+
+<section id="kl-pick" hidden>
+  <p>Drop a PDF here, or pick one. It stays on this computer.</p>
+  <label class="kl-btn" for="kl-file">Open a PDF</label>
+  <input type="file" id="kl-file" accept="application/pdf,.pdf">
+</section>
+
+<main id="kl-viewer" data-chickadee-root></main>
+
+<script src="content.js"></script>
+<script type="module" src="pdfviewer.bundle.js"></script>
+</body></html>

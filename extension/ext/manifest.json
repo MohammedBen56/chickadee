@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Chickadee",
   "version": "1.6.0",
-  "description": "Reads any web page aloud in a natural voice, highlighting each sentence as it goes. Runs fully on your device.",
+  "description": "Reads any web page or PDF aloud in a natural voice, highlighting each sentence as it goes. Runs fully on your device.",
   "permissions": [
     "activeTab",
     "scripting",
@@ -13,7 +13,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Chickadee \u2014 read this page aloud",
+    "default_title": "Chickadee \u2014 read this page or PDF aloud",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
@@ -27,7 +27,11 @@
       "resources": [
         "engine.html",
         "engine.bundle.js",
-        "vendor/*"
+        "vendor/*",
+        "pdf.html",
+        "pdfviewer.bundle.js",
+        "content.js",
+        "icons/icon32.png"
       ],
       "matches": [
         "<all_urls>"

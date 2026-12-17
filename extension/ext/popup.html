@@ -68,6 +68,11 @@ kbd{border:1px solid var(--ink);border-radius:3px;padding:1px 5px;
 .foot .ctx{text-align:center;margin-bottom:8px}
 .note{color:var(--meta);font-size:10.5px;line-height:1.5;margin-top:6px}
 .priv{text-align:center;color:var(--meta);font-size:10.5px;line-height:1.55}
+.err{color:#a33a2a;font-size:11px;line-height:1.5;margin-top:8px}
+.openpdf{text-align:center;margin-top:9px}
+.openpdf a{color:var(--meta);font-size:10.5px;letter-spacing:.06em;
+  text-decoration:underline dotted;text-underline-offset:3px}
+.openpdf a:hover{color:var(--ink)}
 </style></head><body>
 
 <div class="hero">
@@ -140,6 +145,8 @@ kbd{border:1px solid var(--ink);border-radius:3px;padding:1px 5px;
   </div>
 
   <button id="read">Read this page</button>
+  <div class="err" id="read-err" hidden></div>
+  <div class="openpdf"><a id="open-pdf" href="#">Open a PDF…</a></div>
 </div>
 
 <div class="foot">

@@ -37,6 +37,26 @@ Load unpacked from `ext/` at `chrome://extensions` (Developer mode).
 - **`ext/background.js`** — routes the Alt+R / Alt+P commands and the toolbar click.
 - Sentence N+1 and N+2 generate while N plays (prefetch), so playback never waits.
 
+## PDFs
+Chrome's built-in PDF viewer is closed to extensions, so `content.js` finds no text
+there. Instead:
+- **`ext/pdfhost.js`** — injected (instead of `content.js`) when `background.js` sees
+  `document.contentType === 'application/pdf'`. It swaps Chrome's viewer for a
+  full-tab iframe of `pdf.html`, fetches the PDF same-origin (so cookies apply) and
+  transfers the bytes in. The URL stays; reloading brings Chrome's viewer back.
+- **`ext/pdf.html` + `src/pdfviewer.js`** — PDF.js renders each page to a canvas
+  (lazily, released when far off-screen) under a transparent text layer, which
+  `content.js` reads and highlights like any page (`data-chickadee-pdf` switches it to
+  a see-through highlight). Before reading, the text layer is annotated with hints:
+  runs that touch are glued (`H`,`2`,`O`), line-end hyphens are resolved against the
+  rest of the document (`infor-mation` → information, `self-attention` kept),
+  paragraph/heading ends force a sentence break, and running headers/footers, page
+  numbers and rotated margin text are skipped.
+- The popup's **Open a PDF…** opens `pdf.html` in its own tab (file picker or
+  drag-and-drop): works for local files without "Allow access to file URLs".
+- Known gaps: scanned PDFs (no text layer; would need OCR), and figure labels in the
+  content stream between two halves of a sentence get read in that order.
+
 ## Config, and why
 `fp32` on `webgpu`, model `onnx-community/Kokoro-82M-v1.0-ONNX`. Measured alternatives:
 q8-on-webgpu is **numerically corrupt** (garbled audio, 0.19x realtime) and every wasm

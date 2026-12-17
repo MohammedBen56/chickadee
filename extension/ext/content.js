@@ -10,11 +10,18 @@
                         'FORM','BUTTON','SELECT','TEXTAREA','CODE','PRE','SVG']);
   const HL_SENT = 'kokoro-sentence';
   const HL_WORD = 'kokoro-word';
+  // Running inside Chickadee's own PDF page (pdf.html) rather than on a website.
+  const PDF_MODE = document.documentElement.dataset.chickadeePdf === '1';
+  // The PDF page marks up its text with reading hints (data-kl-skip, data-kl-join).
+  const HINTS = PDF_MODE;
   let sentences = [];      // [{ text, range, block }]
   let frame = null, bar = null, playing = false, curIdx = -1;
 
   /* ---------- collect sentences as live-DOM ranges ---------- */
   function pickRoot() {
+    // Chickadee's PDF page names its document's container, so the toolbar's text
+    // can't win on a one-page PDF.
+    if (HINTS) { const r = document.querySelector('[data-chickadee-root]'); if (r) return r; }
     const cands = [document.querySelector('article'), document.querySelector('main'),
                    document.querySelector('[role="main"]'), document.body].filter(Boolean);
     let best = document.body, bestLen = 0;
@@ -38,6 +45,7 @@
         for (let p = n.parentElement; p && p !== root.parentElement; p = p.parentElement) {
           if (SKIP.has(p.tagName)) return NodeFilter.FILTER_REJECT;
           if (p.id && String(p.id).startsWith('kokoro-')) return NodeFilter.FILTER_REJECT;
+          if (HINTS && p.hasAttribute('data-kl-skip')) return NodeFilter.FILTER_REJECT;
         }
         if (!visible(n.parentElement)) return NodeFilter.FILTER_REJECT;
         return NodeFilter.FILTER_ACCEPT;
@@ -45,14 +53,20 @@
     });
     // Flatten every text node into one string, remembering where each node starts,
     // so a sentence that spans <em>/<a> boundaries still becomes one Range.
+    // PDF hints (set by pdfviewer.js; never read on web pages):
+    //   join="0" glue to the next run, join="hy" drop a line-end hyphen and glue,
+    //   join="br" end the sentence here (paragraph or heading), "\n" marks it in `full`.
     const segs = [];
     let full = '';
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      const t = n.nodeValue.replace(/\s+/g, ' ');
+      let t = n.nodeValue.replace(/\s+/g, ' ');
       if (!t.trim()) continue;
+      const join = HINTS ? n.parentElement.dataset.klJoin : undefined;
+      if (join === 'hy') t = t.replace(/[-­]\s*$/, '');
       segs.push({ node: n, start: full.length, len: t.length });
       full += t;
-      if (!/\s$/.test(t)) full += ' ', segs[segs.length - 1].pad = 1;
+      if (join === 'br') full += '\n', segs[segs.length - 1].pad = 1;
+      else if (join !== '0' && join !== 'hy' && !/\s$/.test(t)) full += ' ', segs[segs.length - 1].pad = 1;
     }
     const locate = (off) => {
       let lo = 0, hi = segs.length - 1, s = segs[0];
@@ -69,11 +83,12 @@
     // French and Spanish titles (M. Dupont, Mme, Sra., Ud.), capitalised only
     const TITLE = /\b(M|Mme|Mlle|Sra|Srta|Dra|Ud|Uds)\.$/;
     // An initial, as in "J. R. R. Tolkien" or Hindi "सी. पी.": one letter (with its vowel sign) and a full stop
-    const INITIAL = /(^|\s)\p{L}\p{M}*\.$/u;
+    const INITIAL = /(^|[\s(])\p{L}\p{M}*\.$/u;
     const out = [];
     let start = 0;
     const push = (from, to) => {
-      const text = full.slice(from, to).trim();
+      // (a "\n" hint becomes a space: same length, so word offsets stay true)
+      const text = full.slice(from, to).replace(/\n/g, ' ').trim();
       if (text.length < 2) return;
       const base = from + (full.slice(from, to).match(/^\s*/) || [''])[0].length;
       const a = locate(base);
@@ -91,26 +106,37 @@
         return w;
       } });
     };
-    // A sentence ends at . ! ? (with any closing quote or bracket) before a space,
-    // or at Hindi's danda "।" / "॥", which pages often write with no space after.
-    // Spanish "¿ ¡" open a sentence, so they need nothing here.
-    const re = /[.!?]["'’”»)\]]?(\s|$)|[।॥]["'’”»)\]]?\s*/g;
+    // Kokoro's context is ~510 tokens, and the engine is sent at most MAX chars per
+    // sentence. Anything longer is split into several utterances (at a clause break,
+    // else a space) instead of being cut off — the cut-off text was never read.
+    const MAX = 380;
+    const pushChunked = (from, to) => {
+      while (to - from > MAX) {
+        const w = full.slice(from, from + MAX);
+        let cut = Math.max(w.lastIndexOf(', '), w.lastIndexOf('; '), w.lastIndexOf(': '), w.lastIndexOf(' — '));
+        if (cut < MAX * 0.4) cut = w.lastIndexOf(' ');
+        if (cut < MAX * 0.4) cut = MAX - 1;
+        push(from, from + cut + 1);
+        from += cut + 1;
+      }
+      push(from, to);
+    };
+    // A sentence ends at . ! ? (with up to two closing quotes or brackets, which may be
+    // typographic and stack, as in books: .’”) before a space, at a line break the page
+    // marks as one, or at Hindi's danda "।" / "॥", which pages often write with no space
+    // after. Spanish "¿ ¡" open a sentence, so they need nothing here.
+    const re = /[.!?]["'”’»)\]]{0,2}(\s|$)|[।॥]["'’”»)\]]?\s*|\n/g;
     let m;
     while ((m = re.exec(full))) {
       const end = m.index + m[0].length;
-      const upto = full.slice(start, m.index + 1);
-      if (ABBR.test(upto) || TITLE.test(upto) || INITIAL.test(upto)) continue;
-      if (end - start > 3) { push(start, end); start = end; }
+      if (m[0] !== '\n') {
+        const upto = full.slice(start, m.index + 1);
+        if (ABBR.test(upto) || TITLE.test(upto) || INITIAL.test(upto)) continue;
+      }
+      if (end - start > 3) { pushChunked(start, end); start = end; }
     }
-    if (full.length - start > 3) push(start, full.length);
-
-    // Kokoro's context is ~510 tokens; split anything oversized on a comma.
-    const MAX = 380, final = [];
-    for (const s of out) {
-      if (s.text.length <= MAX) { final.push(s); continue; }
-      final.push(s); // range stays whole; engine receives the trimmed text
-    }
-    return final;
+    if (full.length - start > 3) pushChunked(start, full.length);
+    return out;
   }
 
   /* ---------- painting ---------- */
@@ -151,8 +177,13 @@
     const st = document.createElement('style');
     st.id = 'kokoro-hl-style';
     st.dataset.dark = String(dark);
-    st.textContent = `::highlight(${HL_SENT}) { background-color: ${bg}; color: ${fg}; }\n` +
-      `::highlight(${HL_WORD}) { background-color: ${wordBg}; color: ${fg}; }`;
+    // On a PDF the text layer is invisible glyphs over the rendered page, so the
+    // highlight must be see-through and must not colour that text in.
+    st.textContent = PDF_MODE
+      ? `::highlight(${HL_SENT}) { background-color: rgba(255, 196, 0, .38); color: transparent; }\n` +
+        `::highlight(${HL_WORD}) { background-color: rgba(255, 140, 0, .45); color: transparent; }`
+      : `::highlight(${HL_SENT}) { background-color: ${bg}; color: ${fg}; }\n` +
+        `::highlight(${HL_WORD}) { background-color: ${wordBg}; color: ${fg}; }`;
     document.documentElement.appendChild(st);
   }
   function paint(i) {
@@ -444,11 +475,21 @@
       send({ type: 'KL_MODEL', engine: cfg.engine, voice: cfg.voice }));
   });
 
+  function handle(action) {
+    if (action === 'READ') start();
+    else if (action === 'READ_FROM_POINT') readFromPoint();
+    else if (action === 'TOGGLE') send({ type: 'KL_TOGGLE' });
+    else if (action === 'STOP') stop();
+  }
+
+  // In the PDF page, the viewer owns messaging (it must hold commands until the
+  // document is laid out) and calls handle() itself.
+  if (PDF_MODE) { window.__chickadeeReader = { handle }; return; }
+
   chrome.runtime.onMessage.addListener((req, _s, respond) => {
-    if (req.action === 'PING')   { respond({ ok: true }); return; }
-    if (req.action === 'READ')   { start(); respond({ ok: true }); return; }
-    if (req.action === 'READ_FROM_POINT') { readFromPoint(); respond({ ok: true }); return; }
-    if (req.action === 'TOGGLE') { send({ type: 'KL_TOGGLE' }); respond({ ok: true }); return; }
-    if (req.action === 'STOP')   { stop(); respond({ ok: true }); return; }
+    if (req.action === 'PING') { respond({ ok: true }); return; }
+    if (['READ', 'READ_FROM_POINT', 'TOGGLE', 'STOP'].includes(req.action)) {
+      handle(req.action); respond({ ok: true });
+    }
   });
 })();

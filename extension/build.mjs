@@ -13,6 +13,19 @@ for (const f of ['ort-wasm-simd-threaded.jsep.wasm', 'ort-wasm-simd-threaded.jse
   if (fs.existsSync(src)) fs.copyFileSync(src, path.join(VENDOR, f));
 }
 
+// PDF.js runtime files for the PDF viewer (pdf.html): the parser worker, plus the
+// CMaps (CJK text), standard fonts, and wasm/ICC decoders it loads on demand. They
+// must be local files: MV3 allows no remote code, and the reader works offline.
+const PDFJS = 'node_modules/pdfjs-dist';
+const PDFJS_OUT = path.join(VENDOR, 'pdfjs');
+fs.rmSync(PDFJS_OUT, { recursive: true, force: true });
+fs.mkdirSync(PDFJS_OUT, { recursive: true });
+fs.copyFileSync(path.join(PDFJS, 'build/pdf.worker.min.mjs'), path.join(PDFJS_OUT, 'pdf.worker.min.mjs'));
+for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
+  fs.cpSync(path.join(PDFJS, dir), path.join(PDFJS_OUT, dir), { recursive: true });
+}
+fs.copyFileSync(path.join(PDFJS, 'LICENSE'), path.join(PDFJS_OUT, 'LICENSE'));
+
 // Paradee (the small distilled model) ships inside the extension. Fetch the exact v1.3 file
 // from the Hugging Face Hub, pinned by its hash, so the extension always carries the
 // published model. A Hugging Face login (HF_TOKEN, or `hf auth login`) is only needed
@@ -87,3 +100,19 @@ await esbuild.build({
   legalComments: 'none'
 });
 console.log('built ext/engine.bundle.js and ext/paradee-worker.bundle.js');
+
+// The PDF viewer page. An ES module (pdf.html loads it with type="module") because
+// PDF.js is shipped as ESM only.
+await esbuild.build({
+  entryPoints: ['src/pdfviewer.js'],
+  bundle: true,
+  format: 'esm',
+  platform: 'browser',
+  target: 'chrome120',
+  minify: true,
+  outfile: 'ext/pdfviewer.bundle.js',
+  plugins: [stubNodeBuiltins],
+  logLevel: 'warning',
+  legalComments: 'none'
+});
+console.log('built ext/pdfviewer.bundle.js');
