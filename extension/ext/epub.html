@@ -1,0 +1,87 @@
+<!doctype html>
+<html data-chickadee-epub="1"><head><meta charset="utf-8"><title>EPUB — Chickadee</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:#f8f6f1; --bar:#efece5; --ink:#2a2724; --meta:#7a7368; --line:rgba(42,39,36,.16);
+  --link:#2f5f9e; --well:rgba(42,39,36,.06); --err:#a33a2a;
+}
+@media (prefers-color-scheme:dark){
+  :root{ --bg:#1d1d1f; --bar:#28282b; --ink:#e6e4df; --meta:#a8a39a; --line:rgba(255,255,255,.12);
+    --link:#8ab4f8; --well:rgba(255,255,255,.06); --err:#ff9d8c; }
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+
+/* a <header>, so content.js never reads the toolbar aloud */
+#kl-top{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:12px;
+  padding:8px 16px;background:var(--bar);border-bottom:1px solid var(--line)}
+#kl-top img{width:22px;height:22px;border-radius:6px;flex:none}
+#kl-name{font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#kl-toc{flex:0 1 auto;max-width:34%;min-width:0;padding:5px 8px;border:1px solid var(--line);border-radius:6px;
+  background:transparent;color:var(--ink);font:inherit;cursor:pointer}
+#kl-status{color:var(--meta);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40%}
+#kl-status.kl-error{color:var(--err);white-space:normal}
+.kl-btn{all:unset;cursor:pointer;flex:none;padding:6px 14px;border:1.5px solid var(--ink);border-radius:999px;
+  font-size:12px;letter-spacing:.06em;text-transform:uppercase}
+.kl-btn:hover{background:var(--ink);color:var(--bar)}
+.kl-btn:focus-visible{outline:2px solid #4a8be0;outline-offset:2px}
+.kl-btn.kl-quiet{border-color:var(--line)}
+
+#kl-pick{max-width:520px;margin:12vh auto 0;padding:40px 24px;text-align:center;
+  border:2px dashed var(--line);border-radius:14px}
+#kl-pick p{color:var(--meta);margin:0 0 18px}
+body.kl-drag #kl-pick{border-color:#4a8be0}
+#kl-file{display:none}
+
+/* The book, in Chickadee's own typography (its stylesheet is not used). */
+/* the deep bottom lets the last chapter scroll up to the top of the window */
+#kl-book{max-width:38em;margin:0 auto;padding:28px 24px 60vh;
+  font:19px/1.65 Charter,"Bitstream Charter","Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  overflow-wrap:break-word;hyphens:auto}
+#kl-book:empty{display:none}
+#kl-book .kl-chapter + .kl-chapter{margin-top:3.5em;padding-top:2.5em;border-top:1px solid var(--line)}
+#kl-book *{scroll-margin-top:64px}      /* jumps land below the toolbar */
+#kl-book [data-kl-pagebreak]{font-size:0}
+#kl-book :is(h1,h2,h3,h4,h5,h6){line-height:1.25;font-weight:600;margin:1.4em 0 .6em;text-wrap:balance}
+#kl-book h1{font-size:1.6em} #kl-book h2{font-size:1.35em} #kl-book h3{font-size:1.15em}
+#kl-book :is(h4,h5,h6){font-size:1em}
+#kl-book p{margin:0 0 .85em}
+#kl-book a{color:var(--link)}
+#kl-book a[data-kl-skip]{text-decoration:none}
+#kl-book :is(sup,sub){line-height:0}
+#kl-book img{max-width:100%;height:auto}
+#kl-book svg{display:block;max-width:100%;width:100%;height:auto;max-height:85vh;margin:0 auto}
+#kl-book blockquote{margin:1em 0 1em 1.2em;padding-left:1em;border-left:3px solid var(--line)}
+#kl-book aside{font-size:.85em;color:var(--meta);margin:1em 0;padding-left:1em;border-left:2px solid var(--line)}
+#kl-book pre{white-space:pre-wrap;font-size:.8em;line-height:1.5;background:var(--well);padding:.8em 1em;border-radius:6px}
+#kl-book code{font-size:.88em}
+#kl-book table{border-collapse:collapse;margin:1em 0;max-width:100%;display:block;overflow-x:auto}
+#kl-book :is(td,th){border:1px solid var(--line);padding:.3em .6em;vertical-align:top}
+#kl-book hr{border:0;border-top:1px solid var(--line);margin:2em auto;width:30%}
+#kl-book figure{margin:1.2em 0;text-align:center}
+#kl-book figcaption{font-size:.85em;color:var(--meta)}
+</style></head><body>
+
+<header id="kl-top">
+  <img src="icons/icon32.png" alt="">
+  <span id="kl-name">Chickadee EPUB reader</span>
+  <select id="kl-toc" title="Contents" hidden></select>
+  <span id="kl-status"></span>
+  <label class="kl-btn kl-quiet" for="kl-file" title="Open another EPUB">Open</label>
+  <button class="kl-btn" id="kl-read" title="Read aloud from here (Alt+R)">Read aloud</button>
+</header>
+
+<section id="kl-pick" hidden>
+  <p>Drop an EPUB here, or pick one. It stays on this computer.</p>
+  <label class="kl-btn" for="kl-file">Open an EPUB</label>
+  <input type="file" id="kl-file" accept="application/epub+zip,.epub">
+</section>
+
+<main id="kl-book" data-chickadee-root></main>
+
+<script src="content.js"></script>
+<script type="module" src="epubviewer.bundle.js"></script>
+</body></html>

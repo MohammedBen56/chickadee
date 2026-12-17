@@ -37,6 +37,77 @@ Load unpacked from `ext/` at `chrome://extensions` (Developer mode).
 - **`ext/background.js`** — routes the Alt+R / Alt+P commands and the toolbar click.
 - Sentence N+1 and N+2 generate while N plays (prefetch), so playback never waits.
 
+## PDFs
+Chrome's built-in PDF viewer is closed to extensions, so `content.js` finds no text
+there. Instead:
+- **`ext/pdfhost.js`** — injected (instead of `content.js`) when `background.js` sees
+  `document.contentType === 'application/pdf'`. It swaps Chrome's viewer for a
+  full-tab iframe of `pdf.html`, fetches the PDF same-origin (so cookies apply) and
+  transfers the bytes in. The URL stays; reloading brings Chrome's viewer back.
+- **`ext/pdf.html` + `src/pdfviewer.js`** — PDF.js renders each page to a canvas
+  (lazily, released when far off-screen) under a transparent text layer, which
+  `content.js` reads and highlights like any page (`data-chickadee-pdf` switches it to
+  a see-through highlight). Before reading, the text layer is annotated with hints:
+  runs that touch are glued (`H`,`2`,`O`), line-end hyphens are resolved against the
+  rest of the document (`infor-mation` → information, `self-attention` kept),
+  paragraph/heading ends force a sentence break, and running headers/footers, page
+  numbers and rotated margin text are skipped.
+- The popup's **Open a PDF file…** opens `pdf.html` in its own tab (file picker or
+  drag-and-drop): works for local files without "Allow access to file URLs".
+- Known gaps: scanned PDFs (no text layer; would need OCR), and figure labels in the
+  content stream between two halves of a sentence get read in that order.
+
+## EPUBs
+Chrome downloads an EPUB instead of showing it, so there is no tab to inject into.
+The popup's **Open an EPUB…** opens `epub.html` in its own tab (file picker or
+drag-and-drop); the book is read with the File API and never leaves the machine.
+- **`src/zip.js`** — a small ZIP reader. It inflates entries with the browser's own
+  `DecompressionStream`, so there is no library and no worker (the extension page's
+  CSP blocks the `blob:` workers that zip libraries start).
+- **`ext/epub.html` + `src/epubviewer.js`** — follows `container.xml` to the package,
+  lays out every spine item in order as one long page, and builds the **Contents**
+  menu from the EPUB 3 nav document (or the EPUB 2 NCX). Chapters are sanitised
+  before they are shown: scripts, styles, forms, frames, event handlers and anything
+  that would load from the network are dropped, ids are prefixed per chapter and
+  internal links rewritten to them, and pictures come from the zip as `blob:` URLs.
+  The book's own CSS is not used; it is set in Chickadee's typography.
+- `content.js` reads it like any page (`data-chickadee-epub` turns on the hints).
+  Before that, the viewer annotates the text: footnote markers, page-break numbers,
+  ruby, SVG and MathML are skipped (`data-kl-skip`); a drop cap or `1<sup>st</sup>`
+  is glued (`data-kl-join="0"`); and every paragraph, heading, list item, table cell
+  and `<br>` ends the sentence (`data-kl-join="br"`), so a title or a verse line
+  without a full stop isn't run into the next one. Spine items marked
+  `linear="no"` are shown but read past.
+- **Read aloud** (and Alt+R) starts at the first sentence on screen, not the title
+  page. The place in each book (chapter + paragraph at the top of the window) is
+  kept in `chrome.storage.local` for the 50 most recent books and restored on reopen.
+- Known gaps: DRM-protected books (detected from `META-INF/encryption.xml` and
+  refused with a message), fixed-layout books lose their page layout, and the
+  book's CSS classes (small caps, custom indents) are not applied.
+
+## Phonon (third model)
+[Phonon 31m](https://huggingface.co/gradium/phonon-31m-en) (Gradium, Oct 2026, Apache 2.0)
+is offered in the popup beside Kokoro and Paradee. 31M parameters and a 65 MB q8 download,
+it rated above Kokoro 82M on Artificial Analysis's open-weights speech arena (1104 vs
+1060 at the time it was added), reads raw text (no espeak; it spells out numbers, dates
+and symbols itself) and needs no WebGPU.
+- Runtime: the `phonon-tts` npm package (Rust compiled to wasm, in a module worker),
+  staged unbundled into `ext/vendor/phonon` by `build.mjs` and loaded with `import()`,
+  because it finds its worker and wasm with `new URL(..., import.meta.url)`. The
+  threaded wasm builds are left out: they need a cross-origin isolated page, and the
+  engine frame sits inside other sites' pages, so it never is.
+- `device: 'auto'`: WebGPU when the browser hands out an adapter, else the CPU on one
+  thread. The CPU path alone measured 2.3–3.2x realtime with first audio under 0.1 s
+  (Ryzen 7 250, headless Chromium), so it keeps up without a GPU.
+- Weights download from Hugging Face on first use (pinned to a commit by the package)
+  and stay in the Cache API. Voices come from Gradium's catalog (`gradium/phonon-voices`,
+  Apache 2.0, pinned in `ext/phonon-voices.json`): the 30 American and British voices,
+  each fetched the first time it is used. Default: Everly.
+- Its voice is stored as `phononVoice`, apart from `voice`, so trying Phonon never
+  replaces the Kokoro/Paradee voice. `engine: 'auto'` still means Paradee; Phonon, like
+  Kokoro, is used only when picked. Its English voices only, so the Language menu is set
+  to English with it.
+
 ## Config, and why
 `fp32` on `webgpu`, model `onnx-community/Kokoro-82M-v1.0-ONNX`. Measured alternatives:
 q8-on-webgpu is **numerically corrupt** (garbled audio, 0.19x realtime) and every wasm
@@ -77,6 +148,13 @@ engine iframe fails as `chrome-extension://invalid/`.
   The popup reads the live bindings with `chrome.commands.getAll()` and links there.
 - **Right-click any word -> "Read aloud from here"** — starts from that sentence,
   whether or not the reader is already running
+- **Pause between sentences** (popup slider): None, 0.1–0.6 s, Natural (the default), 1–2 s.
+  Each sentence is its own clip, so this is also the pause between paragraphs. Natural
+  plays the model's output untouched (about 0.8 s of its own silence for all three
+  models). Any other stop trims each clip to 30 ms before and 60 ms after the speech
+  (found at -50 dB from the clip's peak, with 5/30 ms fades) and waits out the rest, so
+  None runs sentences together. A change reaches a running reader from the next sentence.
+  Play/pause during a pause holds it, then goes on to the next sentence.
 - Floating bar: prev, play/pause, next, speed, stop. Drag it by the grip (or its
   background) to move it; the spot is remembered in `chrome.storage.local`.
 
@@ -87,7 +165,8 @@ engine iframe fails as `chrome-extension://invalid/`.
 - **Silence trimming.** Kokoro pads ~310ms in front and ~490ms behind every utterance
   (measured), so back-to-back sentences had ~800ms of dead air. Trimming it, and later
   normalising it to a fixed 120/260ms, both made sentence starts and ends sound wrong.
-  Reverted to raw model output.
+  Reverted to raw model output, which is still the default ("Natural"). Shorter pauses
+  are now opt-in through the popup's pause slider, with wider margins and fades.
 - **Hover play button per paragraph.** Replaced by the right-click menu.
 
 ## Known gaps

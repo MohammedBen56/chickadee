@@ -1,0 +1,187 @@
+{
+ "source": "gradium/phonon-voices (Apache 2.0), English voices, pinned to a commit",
+ "base": "https://huggingface.co/gradium/phonon-voices/resolve/48cc4f312168a83651a71485b58640f09ad4bc36/",
+ "default": "Everly",
+ "voices": [
+  {
+   "name": "Zoey",
+   "locale": "en-us",
+   "gender": "female",
+   "file": "voices/NbpkqMVS3CJeq2j8.safetensors"
+  },
+  {
+   "name": "Juniper",
+   "locale": "en-us",
+   "gender": "female",
+   "file": "voices/NIWIOv5vTi5eRMj8.safetensors"
+  },
+  {
+   "name": "Everly",
+   "locale": "en-us",
+   "gender": "female",
+   "file": "voices/vjFyp2BcCyTlUmYb.safetensors"
+  },
+  {
+   "name": "Harper",
+   "locale": "en-us",
+   "gender": "female",
+   "file": "voices/4SZHfMpw-p46Ywgs.safetensors"
+  },
+  {
+   "name": "Hadley",
+   "locale": "en-us",
+   "gender": "female",
+   "file": "voices/bXwrkHhURL1VFJdG.safetensors"
+  },
+  {
+   "name": "Delia",
+   "locale": "en-us",
+   "gender": "female",
+   "file": "voices/nGzMHMPAWGaJFHOo.safetensors"
+  },
+  {
+   "name": "Easton",
+   "locale": "en-us",
+   "gender": "male",
+   "file": "voices/LMDIYE0Oa377Qh6Z.safetensors"
+  },
+  {
+   "name": "Micah",
+   "locale": "en-us",
+   "gender": "male",
+   "file": "voices/40QrMVgAxFiUnP9f.safetensors"
+  },
+  {
+   "name": "Trevor",
+   "locale": "en-us",
+   "gender": "male",
+   "file": "voices/0zLApsZfVLLNaEGl.safetensors"
+  },
+  {
+   "name": "Russell",
+   "locale": "en-us",
+   "gender": "male",
+   "file": "voices/_6Aslh2DxfmnRLmP.safetensors"
+  },
+  {
+   "name": "Preston",
+   "locale": "en-us",
+   "gender": "male",
+   "file": "voices/qIxlZ7Ei8KvWlyQH.safetensors"
+  },
+  {
+   "name": "Miles",
+   "locale": "en-us",
+   "gender": "male",
+   "file": "voices/d9XCyhjo4JhkHF1d.safetensors"
+  },
+  {
+   "name": "Sterling",
+   "locale": "en-us",
+   "gender": "male",
+   "file": "voices/6MFfc37kq0sBjBjy.safetensors"
+  },
+  {
+   "name": "Marlowe",
+   "locale": "en-us",
+   "gender": "female",
+   "file": "voices/Bla6SbVMczYnOhfK.safetensors"
+  },
+  {
+   "name": "Brooklyn",
+   "locale": "en-us",
+   "gender": "female",
+   "file": "voices/D6COLz20Hw7uh3UK.safetensors"
+  },
+  {
+   "name": "Maeve",
+   "locale": "en-gb",
+   "gender": "female",
+   "file": "voices/6PWnV0Nq4wu7RVBT.safetensors"
+  },
+  {
+   "name": "Freya",
+   "locale": "en-gb",
+   "gender": "female",
+   "file": "voices/GgfEkEJtxZR7gnpy.safetensors"
+  },
+  {
+   "name": "Pippa",
+   "locale": "en-gb",
+   "gender": "female",
+   "file": "voices/uem82D50GRv2Dwma.safetensors"
+  },
+  {
+   "name": "Elodie-Rose",
+   "locale": "en-gb",
+   "gender": "female",
+   "file": "voices/y9bQqIDnyxwqK01t.safetensors"
+  },
+  {
+   "name": "Imogen",
+   "locale": "en-gb",
+   "gender": "female",
+   "file": "voices/gDT1nz7Ie36ZhL-C.safetensors"
+  },
+  {
+   "name": "Lottie",
+   "locale": "en-gb",
+   "gender": "female",
+   "file": "voices/m9MxpY6IUGXtWp76.safetensors"
+  },
+  {
+   "name": "Alfie",
+   "locale": "en-gb",
+   "gender": "male",
+   "file": "voices/X6NceqF285Gr04gb.safetensors"
+  },
+  {
+   "name": "Hugh",
+   "locale": "en-gb",
+   "gender": "male",
+   "file": "voices/YyKcxPG7iIgS3jsK.safetensors"
+  },
+  {
+   "name": "Edwin",
+   "locale": "en-gb",
+   "gender": "male",
+   "file": "voices/zUCxzrOrugTSis03.safetensors"
+  },
+  {
+   "name": "Spencer",
+   "locale": "en-gb",
+   "gender": "male",
+   "file": "voices/JOW0vchyswkQUMDS.safetensors"
+  },
+  {
+   "name": "Toby",
+   "locale": "en-gb",
+   "gender": "male",
+   "file": "voices/dME3IWyZBvmh1n1q.safetensors"
+  },
+  {
+   "name": "Teddy",
+   "locale": "en-gb",
+   "gender": "male",
+   "file": "voices/Zn7g6NxLqXlJb7Qi.safetensors"
+  },
+  {
+   "name": "Bryony",
+   "locale": "en-gb",
+   "gender": "female",
+   "file": "voices/gfP44RlHwr2kEwk7.safetensors"
+  },
+  {
+   "name": "Reuben",
+   "locale": "en-gb",
+   "gender": "male",
+   "file": "voices/CF0NgaMwHMMrHZn0.safetensors"
+  },
+  {
+   "name": "Tilly",
+   "locale": "en-gb",
+   "gender": "female",
+   "file": "voices/4rdlkbxRv4m3UQTW.safetensors"
+  }
+ ]
+}

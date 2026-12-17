@@ -68,6 +68,14 @@ kbd{border:1px solid var(--ink);border-radius:3px;padding:1px 5px;
 .foot .ctx{text-align:center;margin-bottom:8px}
 .note{color:var(--meta);font-size:10.5px;line-height:1.5;margin-top:6px}
 .priv{text-align:center;color:var(--meta);font-size:10.5px;line-height:1.55}
+.err{color:#a33a2a;font-size:11px;line-height:1.5;margin-top:8px}
+.openpdf{text-align:center;margin-top:9px}
+label.row{display:flex;justify-content:space-between;align-items:baseline}
+#pause-val{letter-spacing:.04em;text-transform:none;color:var(--ink);font-size:11px}
+input[type=range]{width:100%;margin:2px 0 0;accent-color:var(--ink);cursor:pointer}
+.openpdf a{color:var(--meta);font-size:10.5px;letter-spacing:.06em;
+  text-decoration:underline dotted;text-underline-offset:3px}
+.openpdf a:hover{color:var(--ink)}
 </style></head><body>
 
 <div class="hero">
@@ -82,6 +90,7 @@ kbd{border:1px solid var(--ink);border-radius:3px;padding:1px 5px;
     <select id="engine">
       <option value="paradee">Paradee — light</option>
       <option value="kokoro">Kokoro — high quality</option>
+      <option value="phonon">Phonon — newest, small</option>
     </select>
     <div class="note" id="size-note">Small and fast. Works on any computer, no download.</div>
   </div>
@@ -139,7 +148,15 @@ kbd{border:1px solid var(--ink);border-radius:3px;padding:1px 5px;
     </select>
   </div>
 
+  <div class="field">
+    <label class="row" for="pause"><span>Pause between sentences</span><span id="pause-val">Natural</span></label>
+    <input type="range" id="pause" min="0" max="11" step="1" value="7">
+    <div class="note">Paragraphs too. Natural is the voice's own pause, about 0.8 s; None goes straight on.</div>
+  </div>
+
   <button id="read">Read this page</button>
+  <div class="err" id="read-err" hidden></div>
+  <div class="openpdf"><a id="open-pdf" href="#">Open a PDF…</a> &nbsp;·&nbsp; <a id="open-epub" href="#">Open an EPUB…</a></div>
 </div>
 
 <div class="foot">

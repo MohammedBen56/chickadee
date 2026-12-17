@@ -24,6 +24,18 @@ const PARADEE_VOICES = ['af_heart', 'bf_isabella', 'am_puck', 'bm_fable', 'hf_al
 // The phonemizers' files: g2p/ (Paradee's own G2P) and misaki/ (misaki's English dictionaries).
 const DATA_URL = chrome.runtime.getURL('');
 
+// Phonon 31m (Gradium, Oct 2026): 31M parameters, Apache 2.0, reads raw text (no espeak;
+// it spells out numbers, dates and symbols itself), 24 kHz. Its runtime, phonon-tts, is
+// plain ES modules in vendor/phonon, loaded with import() because its worker and wasm are
+// found beside it. It runs on WebGPU when the browser hands out an adapter, else on the
+// CPU: one wasm thread, since a frame inside a web page can't be cross-origin isolated.
+// That CPU path measured 2.3-3.2x realtime, first audio in under 0.1 s. The weights (65 MB)
+// download from Hugging Face on first use and stay in the Cache API. Voices come from
+// Gradium's catalog (Apache 2.0), each fetched the first time it is used; phonon-voices.json
+// lists the English ones for this and the popup.
+const PHONON_RUNTIME = chrome.runtime.getURL('vendor/phonon/index.js');
+const PHONON_VOICES = chrome.runtime.getURL('phonon-voices.json');
+
 let models = {}, tts = null, engine = 'kokoro', gen = 0, sentences = [], cache = new Map();
 let current = 0, stopped = false, voice = 'af_heart', speed = 1.0;
 let audio;
@@ -113,6 +125,31 @@ async function timeWords(model, text, v) {
   return words.map((w, k) => ({ from: w.from, to: w.to, start: times[k][0], end: times[k][1] }));
 }
 
+async function loadPhonon() {
+  const [{ PhononTTS }, catalog] = await Promise.all([
+    import(PHONON_RUNTIME),
+    fetch(PHONON_VOICES).then((r) => r.json())
+  ]);
+  const files = new Map(catalog.voices.map((v) => [v.name, catalog.base + v.file]));
+  let shown = -1;
+  const t = await PhononTTS.load({
+    lang: 'en', device: 'auto', threads: 1,
+    onProgress: ({ loaded, total, cached }) => {
+      if (cached || !total || total < 5e6) return;          // only the weights are worth a bar
+      const pct = Math.round(100 * loaded / total);
+      if (pct !== shown) emit({ type: 'KL_STATUS', text: `Downloading model ${(shown = pct)}%`, busy: true });
+    }
+  });
+  // Shaped like kokoro-js, so synth() treats all three models alike.
+  return {
+    async generate(text, { voice: v }) {
+      const name = files.has(v) ? v : catalog.default;
+      if (!t.voices.includes(name)) await t.addVoice(name, files.get(name));
+      return new RawAudio(await t.synth(text, { voice: name }), t.sampleRate);
+    }
+  };
+}
+
 // One generation at a time, across both models. onnxruntime-web refuses a run
 // ("Session already started") while another session's run is in flight, which
 // happens when the model is switched with the old model's prefetch still going.
@@ -125,14 +162,58 @@ async function synth(i) {
     : (LANG_OF[voice[0]] ? 'af_heart' : voice);
   const run = runQueue.then(() => {
     if (g !== gen) throw new Error('stale');   // the model was switched while this waited
-    // Raw model output, untouched. Trimming/normalising the leading and trailing
-    // silence was tried and reverted: it made sentence starts and ends sound wrong.
     return model.generate(sentences[i], { voice: v, speed: 1.0 }).then(async (raw) =>
       ({ raw, words: engine === 'paradee' ? await timeWords(model, sentences[i], v).catch(() => []) : [] }));
   });
   runQueue = run.catch(() => {});
   const { raw, words } = await run;
-  return { url: URL.createObjectURL(raw.toBlob()), words };
+  return { ...clipOf(raw.audio, raw.sampling_rate), words };
+}
+
+/* ---------- the pause between sentences ---------- */
+// Every model pads each sentence with silence: about 0.3 s before the speech and
+// 0.45-0.6 s after it (measured for Kokoro, Paradee and Phonon), so sentences, and
+// paragraphs, are about 0.8 s apart. 'natural' (the default) plays that raw output
+// untouched. Trimming it by default was tried and reverted (starts and ends sounded
+// wrong), so it happens only when a pause is chosen in the popup: a number of seconds.
+// Then each clip keeps a short margin of its own silence around the speech, with tiny
+// fades, and the rest of the pause is waited out, so 0 runs one sentence into the next.
+let pause = 'natural';
+const LEAD_KEEP = 0.03, TAIL_KEEP = 0.06;   // seconds of the model's silence kept
+let gapTimer = 0, heldInGap = false;        // a pause in progress; paused by the user in one
+
+function clipOf(samples, sr) {
+  // where the speech is: the first and last sample above -50 dB from the clip's peak
+  let peak = 0;
+  for (let k = 0; k < samples.length; k++) { const v = Math.abs(samples[k]); if (v > peak) peak = v; }
+  const th = peak * 0.00316;
+  let first = 0, last = samples.length - 1;
+  while (first < samples.length && Math.abs(samples[first]) <= th) first++;
+  while (last > first && Math.abs(samples[last]) <= th) last--;
+  if (!peak || first >= samples.length) return { samples, sr, a: 0, b: samples.length };
+  return { samples, sr,
+    a: Math.max(0, first - Math.round(LEAD_KEEP * sr)),
+    b: Math.min(samples.length, last + 1 + Math.round(TAIL_KEEP * sr)) };
+}
+function clipUrl({ samples, sr, a, b }) {
+  // offset: seconds cut from the start, which the word timings must move back by
+  if (pause === 'natural' || (a === 0 && b === samples.length)) return { url: URL.createObjectURL(new RawAudio(samples, sr).toBlob()), offset: 0 };
+  const pcm = samples.slice(a, b);               // a copy: the cached clip stays whole
+  const fadeIn = Math.min(pcm.length, Math.round(sr * 0.005)), fadeOut = Math.min(pcm.length, Math.round(sr * 0.03));
+  if (a > 0) for (let k = 0; k < fadeIn; k++) pcm[k] *= k / fadeIn;
+  if (b < samples.length) for (let k = 0; k < fadeOut; k++) pcm[pcm.length - 1 - k] *= k / fadeOut;
+  return { url: URL.createObjectURL(new RawAudio(pcm, sr).toBlob()), offset: a / sr };
+}
+function setPause(p) {
+  const n = Number(p);
+  pause = p === 'natural' || p == null || !Number.isFinite(n) ? 'natural' : Math.min(5, Math.max(0, n));
+}
+function clearGap() { clearTimeout(gapTimer); gapTimer = 0; heldInGap = false; }
+function afterSentence() {
+  if (stopped) return;
+  const wait = pause === 'natural' ? 0 : pause - LEAD_KEEP - TAIL_KEEP;   // the margins count toward it
+  if (wait <= 0) { play(current + 1); return; }
+  gapTimer = setTimeout(() => { gapTimer = 0; play(current + 1); }, wait * 1000);
 }
 function getAudio(i) {
   if (i < 0 || i >= sentences.length) return null;
@@ -141,21 +222,28 @@ function getAudio(i) {
 }
 // chunk N+1 and N+2 generate while chunk N plays
 function prefetch(i) {
-  for (const k of [i + 1, i + 2]) if (k < sentences.length && !cache.has(k)) getAudio(k);
+  // (a prefetch made stale by a model or voice switch fails quietly; play() reports real failures)
+  for (const k of [i + 1, i + 2]) if (k < sentences.length && !cache.has(k)) getAudio(k).catch(() => {});
   for (const k of [...cache.keys()]) if (k < i - 2) cache.delete(k);
 }
 
 async function play(i, resume = true) {
   if (stopped || i < 0 || i >= sentences.length) return;
+  clearGap();
   current = i;
   const g = gen;
   emit({ type: 'KL_SENTENCE', i, total: sentences.length });
-  let url, words;
-  try { ({ url, words } = await getAudio(i)); }
+  let clip;
+  try { clip = await getAudio(i); }
   catch (e) { if (g === gen) emit({ type: 'KL_STATUS', text: 'Generation failed: ' + (e.message || e) }); return; }
   if (stopped || current !== i || g !== gen) return;
+  const old = audio.src;
+  const { url, offset } = clipUrl(clip);
   audio.src = url;
+  if (old.startsWith('blob:')) URL.revokeObjectURL(old);
   audio.playbackRate = speed;
+  // word timings count from the start of the model's output, and a trimmed clip starts later
+  const words = offset ? clip.words.map((w) => ({ ...w, start: w.start - offset, end: w.end - offset })) : clip.words;
   playing = { i, words }; word = -1;
   if (!resume) { prefetch(i); return; }
   try { await audio.play(); }
@@ -187,6 +275,7 @@ async function webgpuProblem() {
 // chosen on another computer" falls back to Paradee instead of failing.
 let gpuCheck = null;
 async function pickEngine(which) {
+  if (which === 'phonon') return 'phonon';   // Phonon needs no WebGPU either
   if (which !== 'kokoro') return 'paradee';
   gpuCheck ??= webgpuProblem();
   return (await gpuCheck) ? 'paradee' : 'kokoro';
@@ -207,6 +296,10 @@ async function loadModel(which) {
   if (!tts && models[engine]) tts = models[engine];
   if (!tts && engine === 'paradee') {
     try { tts = models.paradee = await loadParadee(); }
+    catch (e) { emit({ type: 'KL_STATUS', text: 'Model failed: ' + (e.message || e) }); return false; }
+  }
+  if (!tts && engine === 'phonon') {
+    try { tts = models.phonon = await loadPhonon(); }
     catch (e) { emit({ type: 'KL_STATUS', text: 'Model failed: ' + (e.message || e) }); return false; }
   }
   if (!tts) {
@@ -255,6 +348,7 @@ async function init(payload) {
   sentences = payload.sentences || [];
   voice = payload.voice || voice;
   speed = payload.speed || speed;
+  setPause(payload.pause);
   if (!sentences.length) { emit({ type: 'KL_STATUS', text: 'No readable text found.' }); return; }
   if (!await loadModel(payload.engine)) return;
   stopped = false;
@@ -264,7 +358,7 @@ async function init(payload) {
 
 document.addEventListener('DOMContentLoaded', () => {
   audio = document.getElementById('audio');
-  audio.addEventListener('ended', () => { word = -1; emit({ type: 'KL_WORD', i: playing.i, from: -1 }); if (!stopped) play(current + 1); });
+  audio.addEventListener('ended', () => { word = -1; emit({ type: 'KL_WORD', i: playing.i, from: -1 }); afterSentence(); });
   setInterval(() => { if (!audio.paused) tick(); }, 20);
   audio.addEventListener('seeked', tick);
   audio.addEventListener('play',  () => emit({ type: 'KL_PLAYING', playing: true }));
@@ -275,14 +369,21 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!d || typeof d !== 'object') return;
     switch (d.type) {
       case 'KL_INIT':   init(d); break;
-      case 'KL_TOGGLE': audio.paused ? audio.play().catch(()=>{}) : audio.pause(); break;
+      case 'KL_TOGGLE':
+        // during a pause between sentences there is nothing playing to pause: hold the
+        // pause instead, and go on to the next sentence when play is pressed
+        if (gapTimer) { clearTimeout(gapTimer); gapTimer = 0; heldInGap = true; emit({ type: 'KL_PLAYING', playing: false }); }
+        else if (heldInGap) { heldInGap = false; play(current + 1); }
+        else audio.paused ? audio.play().catch(()=>{}) : audio.pause();
+        break;
+      case 'KL_PAUSE':  setPause(d.pause); break;
       case 'KL_NEXT':   play(current + 1); break;
       case 'KL_PREV':   play(current - 1); break;
       case 'KL_GOTO':   play(d.i); break;
       case 'KL_SPEED':  speed = d.speed; audio.playbackRate = speed; break;
       case 'KL_VOICE':  voice = d.voice; cache.clear(); play(current); break;
       case 'KL_MODEL':  switchModel(d); break;
-      case 'KL_STOP':   stopped = true; audio.pause(); audio.src = ''; break;
+      case 'KL_STOP':   stopped = true; clearGap(); audio.pause(); audio.src = ''; break;
     }
   });
   emit({ type: 'KL_READY' });
