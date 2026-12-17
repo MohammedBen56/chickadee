@@ -95,7 +95,8 @@
     const out = [];
     let start = 0;
     const push = (from, to) => {
-      const text = full.slice(from, to).replace(/\s+/g, ' ').trim();
+      // (a "\n" hint becomes a space: same length, so word offsets stay true)
+      const text = full.slice(from, to).replace(/\n/g, ' ').trim();
       if (text.length < 2) return;
       const base = from + (full.slice(from, to).match(/^\s*/) || [''])[0].length;
       const a = locate(base);

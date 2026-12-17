@@ -98,7 +98,7 @@ and symbols itself) and needs no WebGPU.
   engine frame sits inside other sites' pages, so it never is.
 - `device: 'auto'`: WebGPU when the browser hands out an adapter, else the CPU on one
   thread. The CPU path alone measured 2.3–3.2x realtime with first audio under 0.1 s
-  (Ryzen 7 250, headless Chromium), so it keeps up without a GPU.
+  (a laptop CPU, headless Chromium), so it keeps up without a GPU.
 - Weights download from Hugging Face on first use (pinned to a commit by the package)
   and stay in the Cache API. Voices come from Gradium's catalog (`gradium/phonon-voices`,
   Apache 2.0, pinned in `ext/phonon-voices.json`): the 30 American and British voices,

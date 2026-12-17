@@ -35,7 +35,7 @@ fetch('phonon-voices.json').then((r) => r.json()).then((cat) => {
     for (const v of cat.voices.filter((v) => v.locale === locale)) {
       const o = document.createElement('option');
       o.value = v.name;
-      o.textContent = v.name + (v.gender ? ' — ' + v.gender : '');
+      o.textContent = v.name;   // by name only, like the other voices
       group.appendChild(o);
     }
     menu.appendChild(group);

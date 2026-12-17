@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Chickadee + PDF",
+  "name": "Chickadee Plus",
   "version": "1.7.0",
   "description": "Reads any web page, PDF or EPUB aloud in a natural voice, highlighting each sentence as it goes. Runs fully on your device.",
   "permissions": [
