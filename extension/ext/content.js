@@ -12,6 +12,12 @@
   const HL_WORD = 'kokoro-word';
   let sentences = [];      // [{ text, range, block }]
   let frame = null, bar = null, playing = false, curIdx = -1;
+  // Settings for the engine. Phonon has voices of its own, so its pick is stored apart
+  // (phononVoice) and trying it never replaces the Kokoro/Paradee voice.
+  function withConfig(fn) {
+    chrome.storage.sync.get({ voice: 'af_heart', phononVoice: 'Everly', speed: 1, engine: 'auto' }, (cfg) =>
+      fn({ ...cfg, voice: cfg.engine === 'phonon' ? cfg.phononVoice : cfg.voice }));
+  }
 
   /* ---------- collect sentences as live-DOM ranges ---------- */
   function pickRoot() {
@@ -380,7 +386,7 @@
     ensureStyle();
     makeBar();
     if (frame) {
-      chrome.storage.sync.get({ voice: 'af_heart', speed: 1, engine: 'auto' }, (cfg) => {
+      withConfig((cfg) => {
         send({ type: 'KL_INIT', sentences: sentences.map(s => s.text.slice(0, 380)),
                voice: cfg.voice, speed: cfg.speed, engine: cfg.engine, start: startIndex });
       });
@@ -401,7 +407,7 @@
     if (!d || typeof d !== 'object') return;
     switch (d.type) {
       case 'KL_READY':
-        chrome.storage.sync.get({ voice: 'af_heart', speed: 1, engine: 'auto' }, (cfg) => {
+        withConfig((cfg) => {
           send({ type: 'KL_INIT', sentences: sentences.map(s => s.text.slice(0, 380)),
                  voice: cfg.voice, speed: cfg.speed, engine: cfg.engine, start: startIndex });
         });
@@ -439,9 +445,8 @@
   // A model or voice picked in the popup while this page is being read applies
   // right away, from the current sentence.
   chrome.storage.onChanged.addListener((ch, area) => {
-    if (area !== 'sync' || !frame || !(ch.engine || ch.voice)) return;
-    chrome.storage.sync.get({ voice: 'af_heart', engine: 'auto' }, (cfg) =>
-      send({ type: 'KL_MODEL', engine: cfg.engine, voice: cfg.voice }));
+    if (area !== 'sync' || !frame || !(ch.engine || ch.voice || ch.phononVoice)) return;
+    withConfig((cfg) => send({ type: 'KL_MODEL', engine: cfg.engine, voice: cfg.voice }));
   });
 
   chrome.runtime.onMessage.addListener((req, _s, respond) => {

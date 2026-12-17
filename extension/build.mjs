@@ -13,6 +13,22 @@ for (const f of ['ort-wasm-simd-threaded.jsep.wasm', 'ort-wasm-simd-threaded.jse
   if (fs.existsSync(src)) fs.copyFileSync(src, path.join(VENDOR, f));
 }
 
+// Phonon's browser runtime (phonon-tts): plain ES modules, a module worker and four wasm
+// builds. It is loaded unbundled from ext/vendor/phonon, because its worker and wasm are
+// found with new URL(..., import.meta.url), which a bundle would break. Model weights are
+// not here: they download from Hugging Face on first use and stay in the Cache API.
+const PHONON = 'node_modules/phonon-tts';
+const PHONON_OUT = path.join(VENDOR, 'phonon');
+fs.rmSync(PHONON_OUT, { recursive: true, force: true });
+// The threaded wasm builds (11 MB) are left out: they need a cross-origin isolated page,
+// and no Chickadee page is one (the engine frame sits inside other sites' pages), so the
+// worker always takes the single-threaded build, or WebGPU.
+fs.cpSync(PHONON, PHONON_OUT, {
+  recursive: true,
+  filter: (src) => !/[\\/]wasm-threads([\\/]|$)/.test(src) &&
+    (!/\.(d\.ts|md)$/.test(src) || /THIRD_PARTY_LICENSES\.md$/.test(src))
+});
+
 // Paradee (the small distilled model) ships inside the extension. Fetch the exact v1.3 file
 // from the Hugging Face Hub, pinned by its hash, so the extension always carries the
 // published model. A Hugging Face login (HF_TOKEN, or `hf auth login`) is only needed

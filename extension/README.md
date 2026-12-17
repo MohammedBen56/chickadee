@@ -37,6 +37,29 @@ Load unpacked from `ext/` at `chrome://extensions` (Developer mode).
 - **`ext/background.js`** — routes the Alt+R / Alt+P commands and the toolbar click.
 - Sentence N+1 and N+2 generate while N plays (prefetch), so playback never waits.
 
+## Phonon (third model)
+[Phonon 31m](https://huggingface.co/gradium/phonon-31m-en) (Gradium, Oct 2026, Apache 2.0)
+is offered in the popup beside Kokoro and Paradee. 31M parameters and a 65 MB q8 download,
+it rated above Kokoro 82M on Artificial Analysis's open-weights speech arena (1104 vs
+1060 at the time it was added), reads raw text (no espeak; it spells out numbers, dates
+and symbols itself) and needs no WebGPU.
+- Runtime: the `phonon-tts` npm package (Rust compiled to wasm, in a module worker),
+  staged unbundled into `ext/vendor/phonon` by `build.mjs` and loaded with `import()`,
+  because it finds its worker and wasm with `new URL(..., import.meta.url)`. The
+  threaded wasm builds are left out: they need a cross-origin isolated page, and the
+  engine frame sits inside other sites' pages, so it never is.
+- `device: 'auto'`: WebGPU when the browser hands out an adapter, else the CPU on one
+  thread. The CPU path alone measured 2.3–3.2x realtime with first audio under 0.1 s
+  (a laptop CPU, headless Chromium), so it keeps up without a GPU.
+- Weights download from Hugging Face on first use (pinned to a commit by the package)
+  and stay in the Cache API. Voices come from Gradium's catalog (`gradium/phonon-voices`,
+  Apache 2.0, pinned in `ext/phonon-voices.json`): the 30 American and British voices,
+  each fetched the first time it is used. Default: Everly.
+- Its voice is stored as `phononVoice`, apart from `voice`, so trying Phonon never
+  replaces the Kokoro/Paradee voice. `engine: 'auto'` still means Paradee; Phonon, like
+  Kokoro, is used only when picked. Its English voices only, so the Language menu is set
+  to English with it.
+
 ## Config, and why
 `fp32` on `webgpu`, model `onnx-community/Kokoro-82M-v1.0-ONNX`. Measured alternatives:
 q8-on-webgpu is **numerically corrupt** (garbled audio, 0.19x realtime) and every wasm
