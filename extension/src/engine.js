@@ -26,13 +26,15 @@ const DATA_URL = chrome.runtime.getURL('');
 
 let models = {}, tts = null, engine = 'kokoro', gen = 0, sentences = [], cache = new Map();
 let current = 0, stopped = false, voice = 'af_heart', speed = 1.0;
-let audio;
+// Two <audio> elements take turns: while one speaks, the next sentence waits in the other,
+// loaded, so it can start the moment it is due. They swap names when it does.
+let audio, spare;
 
 const emit = (msg) => parent.postMessage(msg, '*');
 
 // The word being spoken, sent to the page whenever it changes. Only Paradee
 // reports durations, so with Kokoro the sentence alone is highlighted.
-let playing = { i: -1, words: [] }, word = -1;
+let playing = { i: -1, words: [], head: 0, tail: 0 }, word = -1;
 function tick() {
   const t = audio.currentTime, ws = playing.words;
   let k = -1;
@@ -124,7 +126,8 @@ async function synth(i) {
   const v = engine === 'paradee' ? (PARADEE_VOICES.includes(voice) ? voice : 'af_heart')
     : (LANG_OF[voice[0]] ? 'af_heart' : voice);
   const run = runQueue.then(() => {
-    if (g !== gen) throw new Error('stale');   // the model was switched while this waited
+    // the model was switched while this waited, or the reader skipped past this sentence
+    if (g !== gen || Math.abs(i - current) > 2) throw new Error('stale');
     return model.generate(sentences[i], { voice: v, speed: 1.0 }).then(async (raw) =>
       ({ raw, words: engine === 'paradee' ? await timeWords(model, sentences[i], v).catch(() => []) : [] }));
   });
@@ -140,41 +143,83 @@ async function synth(i) {
 // untouched. Trimming it by default was tried and reverted (starts and ends sounded
 // wrong), so it happens only when a pause is chosen in the popup: a number of seconds.
 // Then each clip keeps a short margin of its own silence around the speech, with tiny
-// fades, and the rest of the pause is waited out, so 0 runs one sentence into the next.
+// fades, and the next one starts so that the silence heard between them is that pause.
+//
+// Heard is the point: after the last word the models often leave 0.1-0.4 s of faint
+// breath, too loud to cut off (it is above -50 dB) but quiet enough to pass for silence.
+// So the pause is counted between the points where speech is clearly audible (-35 dB),
+// and for a short one the next sentence starts while that faint tail is still playing.
 let pause = 'natural';
 const LEAD_KEEP = 0.03, TAIL_KEEP = 0.06;   // seconds of the model's silence kept
+const MIN_GAP = 0.02;                       // 'none', with room for timers being a little off
 let gapTimer = 0, heldInGap = false;        // a pause in progress; paused by the user in one
+let cue = 0;                                // the next sentence, about to start over this one's tail
+
+// An element takes a moment from play() to sound, differently on each computer. Measured
+// on the last few such starts; the shortest is used, so that speech never overlaps.
+let lags = [], starting = null;
+const lag = () => (lags.length ? Math.min(...lags) : 0);
 
 function clipOf(samples, sr) {
-  // where the speech is: the first and last sample above -50 dB from the clip's peak
+  // where the speech is: the first and last sample above a level, from the clip's peak
   let peak = 0;
   for (let k = 0; k < samples.length; k++) { const v = Math.abs(samples[k]); if (v > peak) peak = v; }
-  const th = peak * 0.00316;
-  let first = 0, last = samples.length - 1;
-  while (first < samples.length && Math.abs(samples[first]) <= th) first++;
-  while (last > first && Math.abs(samples[last]) <= th) last--;
-  if (!peak || first >= samples.length) return { samples, sr, a: 0, b: samples.length };
-  return { samples, sr,
+  if (!peak) return { samples, sr, a: 0, b: samples.length, from: 0, to: samples.length };
+  const edges = (th) => {
+    let first = 0, last = samples.length - 1;
+    while (Math.abs(samples[first]) < th) first++;
+    while (Math.abs(samples[last]) < th) last--;
+    return [first, last + 1];
+  };
+  const [first, last] = edges(peak * 0.00316);   // -50 dB: all of it
+  const [from, to] = edges(peak * 0.0178);       // -35 dB: clearly audible
+  return { samples, sr, from, to,
     a: Math.max(0, first - Math.round(LEAD_KEEP * sr)),
-    b: Math.min(samples.length, last + 1 + Math.round(TAIL_KEEP * sr)) };
+    b: Math.min(samples.length, last + Math.round(TAIL_KEEP * sr)) };
 }
-function clipUrl({ samples, sr, a, b }) {
-  // offset: seconds cut from the start, which the word timings must move back by
-  if (pause === 'natural' || (a === 0 && b === samples.length)) return { url: URL.createObjectURL(new RawAudio(samples, sr).toBlob()), offset: 0 };
+// Also gives the seconds cut from the start (offset), and the seconds before and after the
+// clearly audible speech in what is left (head, tail).
+function clipUrl({ samples, sr, a, b, from, to }) {
+  if (pause === 'natural') { a = 0; b = samples.length; }
+  const times = { offset: a / sr, head: (from - a) / sr, tail: (b - to) / sr };
+  if (a === 0 && b === samples.length) return { url: URL.createObjectURL(new RawAudio(samples, sr).toBlob()), ...times };
   const pcm = samples.slice(a, b);               // a copy: the cached clip stays whole
   const fadeIn = Math.min(pcm.length, Math.round(sr * 0.005)), fadeOut = Math.min(pcm.length, Math.round(sr * 0.03));
   if (a > 0) for (let k = 0; k < fadeIn; k++) pcm[k] *= k / fadeIn;
   if (b < samples.length) for (let k = 0; k < fadeOut; k++) pcm[pcm.length - 1 - k] *= k / fadeOut;
-  return { url: URL.createObjectURL(new RawAudio(pcm, sr).toBlob()), offset: a / sr };
+  return { url: URL.createObjectURL(new RawAudio(pcm, sr).toBlob()), ...times };
 }
 function setPause(p) {
   const n = Number(p);
   pause = p === 'natural' || p == null || !Number.isFinite(n) ? 'natural' : Math.min(5, Math.max(0, n));
 }
-function clearGap() { clearTimeout(gapTimer); gapTimer = 0; heldInGap = false; }
+function clearCue() { clearTimeout(cue); cue = 0; }
+function clearGap() { clearCue(); clearTimeout(gapTimer); gapTimer = 0; heldInGap = false; }
+// Seconds from the end of this clip to the start of the next; negative when the next one
+// is due before this one has played out.
+function untilNext() {
+  if (pause === 'natural') return 0;
+  return Math.max(pause, MIN_GAP) - (playing.tail + (primed ? primed.head : LEAD_KEEP)) / speed - lag();
+}
+// Runs all the time a sentence plays, and starts the next one early when that is due.
+function cueNext() {
+  if (starting && audio.currentTime > 0.02) {
+    const s = (performance.now() - starting.at) / 1000 - audio.currentTime / speed;
+    lags = [...lags.slice(-4), Math.min(0.2, Math.max(0, s))];
+    starting = null;
+  }
+  if (cue || !primed || primed.i !== current + 1) return;
+  const early = untilNext();
+  if (early >= 0) return;                        // due after the end: afterSentence sees to it
+  const left = (audio.duration - audio.currentTime) / speed + early;
+  if (left < 0.03) cue = setTimeout(() => {
+    cue = 0;
+    if (!audio.paused && primed && primed.i === current + 1) play(current + 1, true, true);
+  }, Math.max(0, left * 1000));
+}
 function afterSentence() {
   if (stopped) return;
-  const wait = pause === 'natural' ? 0 : pause - LEAD_KEEP - TAIL_KEEP;   // the margins count toward it
+  const wait = untilNext();
   if (wait <= 0) { play(current + 1); return; }
   gapTimer = setTimeout(() => { gapTimer = 0; play(current + 1); }, wait * 1000);
 }
@@ -189,28 +234,65 @@ function prefetch(i) {
   for (const k of [...cache.keys()]) if (k < i - 2) cache.delete(k);
 }
 
-async function play(i, resume = true) {
+// Puts a clip into an element, ready to play.
+function load(el, clip) {
+  const old = el.src;
+  const { url, offset, head, tail } = clipUrl(clip);
+  el.src = url;
+  if (old.startsWith('blob:')) URL.revokeObjectURL(old);
+  el.playbackRate = speed;
+  // word timings count from the start of the model's output, and a trimmed clip starts later
+  const words = offset ? clip.words.map((w) => ({ ...w, start: w.start - offset, end: w.end - offset })) : clip.words;
+  return { words, head, tail };
+}
+
+// Loads sentence i, the one after the current, into the spare element.
+let primed = null, primeRun = 0;                 // what the spare element holds: { i, words, head, tail }
+async function prime(i) {
+  const run = ++primeRun;
+  primed = null;
+  if (i >= sentences.length) return;
+  let clip;
+  try { clip = await getAudio(i); } catch (e) { return; }   // play() reports it
+  // the spare may still be playing the faint end of the sentence before
+  if (!spare.paused) await new Promise((done) => spare.addEventListener('pause', done, { once: true }));
+  if (run !== primeRun || stopped) return;
+  primed = { i, ...load(spare, clip) };
+}
+
+// Set while play() waits for a sentence to be generated: { resume }, whether it should play
+// when it is ready. Play/pause during the wait changes that.
+let waiting = null;
+
+// early: started over the tail of the sentence before, which is left to play out
+async function play(i, resume = true, early = false) {
   if (stopped || i < 0 || i >= sentences.length) return;
   clearGap();
   current = i;
   const g = gen;
   emit({ type: 'KL_SENTENCE', i, total: sentences.length });
-  let clip;
-  try { clip = await getAudio(i); }
-  catch (e) { if (g === gen) emit({ type: 'KL_STATUS', text: 'Generation failed: ' + (e.message || e) }); return; }
-  if (stopped || current !== i || g !== gen) return;
-  const old = audio.src;
-  const { url, offset } = clipUrl(clip);
-  audio.src = url;
-  if (old.startsWith('blob:')) URL.revokeObjectURL(old);
-  audio.playbackRate = speed;
-  // word timings count from the start of the model's output, and a trimmed clip starts later
-  const words = offset ? clip.words.map((w) => ({ ...w, start: w.start - offset, end: w.end - offset })) : clip.words;
-  playing = { i, words }; word = -1;
-  if (!resume) { prefetch(i); return; }
+  let now = primed && primed.i === i ? primed : null;
+  primed = null; primeRun++; waiting = null;
+  if (now) {
+    [audio, spare] = [spare, audio];
+    if (!early) spare.pause();
+  } else {
+    let clip;
+    const w = waiting = { resume };
+    audio.pause(); spare.pause();                // a skip silences the old sentence at once
+    try { clip = await getAudio(i); }
+    catch (e) { if (waiting === w) waiting = null; if (g === gen && current === i) emit({ type: 'KL_STATUS', text: 'Generation failed: ' + (e.message || e) }); return; }
+    if (stopped || waiting !== w || g !== gen) return;
+    waiting = null; resume = w.resume;
+    now = load(audio, clip);
+  }
+  playing = { i, words: now.words, head: now.head, tail: now.tail }; word = -1;
+  starting = early ? { at: performance.now() } : null;
+  prefetch(i);
+  prime(i + 1);
+  if (!resume) return;
   try { await audio.play(); }
   catch (e) { if (e.name === 'NotAllowedError') emit({ type: 'KL_BLOCKED' }); }
-  prefetch(i);
 }
 
 // Returns a human-readable reason, or null when WebGPU is usable.
@@ -294,9 +376,9 @@ async function switchModel(d) {
   const voiceChanged = !!d.voice && d.voice !== voice;
   voice = d.voice || voice;
   if (want === engine && !voiceChanged) return;
-  const resume = !audio.paused;
-  audio.pause();
-  gen++; cache.clear();
+  const resume = waiting ? waiting.resume : !audio.paused;
+  clearCue(); audio.pause(); spare.pause();
+  gen++; cache.clear(); primed = null; primeRun++;
   if (!await loadModel(want)) return;
   if (!stopped && sentences.length) play(current, resume);
 }
@@ -315,11 +397,21 @@ async function init(payload) {
 
 document.addEventListener('DOMContentLoaded', () => {
   audio = document.getElementById('audio');
-  audio.addEventListener('ended', () => { word = -1; emit({ type: 'KL_WORD', i: playing.i, from: -1 }); afterSentence(); });
-  setInterval(() => { if (!audio.paused) tick(); }, 20);
-  audio.addEventListener('seeked', tick);
-  audio.addEventListener('play',  () => emit({ type: 'KL_PLAYING', playing: true }));
-  audio.addEventListener('pause', () => { if (!audio.ended) emit({ type: 'KL_PLAYING', playing: false }); });
+  spare = document.createElement('audio');
+  spare.preload = 'auto';
+  document.body.appendChild(spare);
+  // only the element whose turn it is counts: the other one may be playing out its tail
+  for (const el of [audio, spare]) {
+    const on = (type, fn) => el.addEventListener(type, () => { if (el === audio) fn(); });
+    on('ended', () => {
+      word = -1; emit({ type: 'KL_WORD', i: playing.i, from: -1 });
+      if (playing.i === current) afterSentence();   // else play() is already waiting for another sentence
+    });
+    on('seeked', tick);
+    on('play',  () => emit({ type: 'KL_PLAYING', playing: true }));
+    on('pause', () => { if (!audio.ended && !waiting) emit({ type: 'KL_PLAYING', playing: false }); });
+  }
+  setInterval(() => { if (!audio.paused) { tick(); cueNext(); } }, 20);
 
   window.addEventListener('message', (ev) => {
     const d = ev.data;
@@ -331,16 +423,17 @@ document.addEventListener('DOMContentLoaded', () => {
         // pause instead, and go on to the next sentence when play is pressed
         if (gapTimer) { clearTimeout(gapTimer); gapTimer = 0; heldInGap = true; emit({ type: 'KL_PLAYING', playing: false }); }
         else if (heldInGap) { heldInGap = false; play(current + 1); }
-        else audio.paused ? audio.play().catch(()=>{}) : audio.pause();
+        else if (waiting) { waiting.resume = !waiting.resume; emit({ type: 'KL_PLAYING', playing: waiting.resume }); }
+        else { clearCue(); starting = null; audio.paused ? audio.play().catch(()=>{}) : audio.pause(); }
         break;
-      case 'KL_PAUSE':  setPause(d.pause); break;
+      case 'KL_PAUSE':  setPause(d.pause); clearCue(); if (primed) prime(current + 1); break;   // trimmed again to suit
       case 'KL_NEXT':   play(current + 1); break;
       case 'KL_PREV':   play(current - 1); break;
       case 'KL_GOTO':   play(d.i); break;
-      case 'KL_SPEED':  speed = d.speed; audio.playbackRate = speed; break;
+      case 'KL_SPEED':  speed = d.speed; audio.playbackRate = spare.playbackRate = speed; clearCue(); starting = null; break;
       case 'KL_VOICE':  voice = d.voice; cache.clear(); play(current); break;
       case 'KL_MODEL':  switchModel(d); break;
-      case 'KL_STOP':   stopped = true; clearGap(); audio.pause(); audio.src = ''; break;
+      case 'KL_STOP':   stopped = true; waiting = null; clearGap(); for (const el of [audio, spare]) { el.pause(); el.src = ''; } break;
     }
   });
   emit({ type: 'KL_READY' });

@@ -81,8 +81,10 @@ engine iframe fails as `chrome-extension://invalid/`.
   Each sentence is its own clip, so this is also the pause between paragraphs. Natural
   plays the model's output untouched (about 0.8 s of its own silence for both
   models). Any other stop trims each clip to 30 ms before and 60 ms after the speech
-  (found at -50 dB from the clip's peak, with 5/30 ms fades) and waits out the rest, so
-  None runs sentences together. A change reaches a running reader from the next sentence.
+  (found at -50 dB from the clip's peak, with 5/30 ms fades) and makes the silence heard
+  between sentences that long, counted from where speech is clearly audible (-35 dB): the
+  models leave 0.1-0.4 s of faint breath after a sentence. Two `<audio>` elements take
+  turns, so for a short pause the next sentence starts over that faint end. A change reaches a running reader from the next sentence.
   Play/pause during a pause holds it, then goes on to the next sentence.
 - Floating bar: prev, play/pause, next, speed, stop. Drag it by the grip (or its
   background) to move it; the spot is remembered in `chrome.storage.local`.
