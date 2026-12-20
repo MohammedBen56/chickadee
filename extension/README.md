@@ -152,11 +152,19 @@ engine iframe fails as `chrome-extension://invalid/`.
   Each sentence is its own clip, so this is also the pause between paragraphs. Natural
   plays the model's output untouched (about 0.8 s of its own silence for all three
   models). Any other stop trims each clip to 30 ms before and 60 ms after the speech
-  (found at -50 dB from the clip's peak, with 5/30 ms fades) and waits out the rest, so
-  None runs sentences together. A change reaches a running reader from the next sentence.
+  (found at -50 dB from the clip's peak, with 5/30 ms fades) and makes the silence heard
+  between sentences that long, counted from where speech is clearly audible (-35 dB): the
+  models leave 0.1-0.4 s of faint breath after a sentence. Two `<audio>` elements take
+  turns, so for a short pause the next sentence starts over that faint end. None measured
+  about 35-45 ms at 1× and 2.5×, down from 230 and 75 ms with one element (Chromium, Linux).
+  A change reaches a running reader from the next sentence.
   Play/pause during a pause holds it, then goes on to the next sentence.
 - Floating bar: prev, play/pause, next, speed, stop. Drag it by the grip (or its
   background) to move it; the spot is remembered in `chrome.storage.local`.
+- Keys while reading: left and right arrows go to the previous and next sentence; Space plays
+  or pauses when the bar was the last thing clicked.
+- Speed goes from 0.5× to 3× in steps of 0.01, with a slider and ±0.1 / ±0.01 buttons, in
+  the popup and behind the bar's speed button. Both set one stored number.
 
 ## Things that were tried and reverted
 - **Per-word highlighting.** Kokoro emits no word timings, so words were spread across

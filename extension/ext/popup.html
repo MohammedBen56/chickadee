@@ -53,6 +53,8 @@ button{
 }
 button:hover{background:var(--ink);color:var(--paper)}
 button:active{transform:translateY(1px)}
+.steps{display:flex;gap:6px;margin-top:6px}
+.steps button{flex:1;margin:0;padding:4px 0;font-size:12px;letter-spacing:0}
 
 
 .foot{border-top:1px solid var(--line);margin-top:16px;padding:12px 16px 14px;
@@ -71,7 +73,7 @@ kbd{border:1px solid var(--ink);border-radius:3px;padding:1px 5px;
 .err{color:#a33a2a;font-size:11px;line-height:1.5;margin-top:8px}
 .openpdf{text-align:center;margin-top:9px}
 label.row{display:flex;justify-content:space-between;align-items:baseline}
-#pause-val{letter-spacing:.04em;text-transform:none;color:var(--ink);font-size:11px}
+#pause-val,#speed-val{letter-spacing:.04em;text-transform:none;color:var(--ink);font-size:11px}
 input[type=range]{width:100%;margin:2px 0 0;accent-color:var(--ink);cursor:pointer}
 .openpdf a{color:var(--meta);font-size:10.5px;letter-spacing:.06em;
   text-decoration:underline dotted;text-underline-offset:3px}
@@ -140,12 +142,12 @@ input[type=range]{width:100%;margin:2px 0 0;accent-color:var(--ink);cursor:point
   </div>
 
   <div class="field">
-    <label for="speed">Default speed</label>
-    <select id="speed">
-      <option value="0.9">0.9×</option><option value="1" selected>1×</option>
-      <option value="1.25">1.25×</option><option value="1.5">1.5×</option>
-      <option value="1.75">1.75×</option><option value="2">2×</option>
-    </select>
+    <label class="row" for="speed"><span>Speed</span><span id="speed-val">1.00×</span></label>
+    <input type="range" id="speed" min="0.5" max="3" step="0.01" value="1">
+    <div class="steps">
+      <button type="button" data-step="-0.1">−0.1</button><button type="button" data-step="-0.01">−0.01</button>
+      <button type="button" data-step="0.01">+0.01</button><button type="button" data-step="0.1">+0.1</button>
+    </div>
   </div>
 
   <div class="field">

@@ -86,6 +86,7 @@ chrome.storage.sync.get(DEFAULTS, async (s) => {
   storedVoice = s.voice;
   storedPhonon = s.phononVoice;
   $('speed').value = String(s.speed);
+  showSpeed();
   const at = PAUSES.indexOf(s.pause);
   $('pause').value = String(at >= 0 ? at : PAUSES.indexOf('natural'));
   showPause();
@@ -101,12 +102,32 @@ function save(ev) {
   // A new language starts with that language's first voice.
   if (ev && ev.target === $('lang') && langOf(storedVoice) !== $('lang').value) storedVoice = FIRST_VOICE[$('lang').value];
   showEngine();
-  const v = { voice: storedVoice, phononVoice: storedPhonon, speed: parseFloat($('speed').value) };
+  const v = { voice: storedVoice, phononVoice: storedPhonon };
   // Only an actual pick in the Model menu is stored, so the automatic default
   // keeps following the computer until the user chooses.
   if (ev && ev.target === $('engine')) v.engine = $('engine').value;
   chrome.storage.sync.set(v);
 }
+
+// Speed: a slider to get close, and buttons to fine-tune in tenths and hundredths. A page
+// being read follows along. Stored once the clicking or dragging settles, because sync
+// storage allows only so many writes a minute, or when the popup closes before that.
+let speedTimer = 0;
+function showSpeed() { $('speed-val').textContent = parseFloat($('speed').value).toFixed(2) + '×'; }
+function storeSpeed() {
+  if (!speedTimer) return;
+  clearTimeout(speedTimer); speedTimer = 0;
+  chrome.storage.sync.set({ speed: parseFloat($('speed').value) });
+}
+function speedChanged() { showSpeed(); clearTimeout(speedTimer); speedTimer = setTimeout(storeSpeed, 250); }
+$('speed').oninput = speedChanged;
+for (const b of document.querySelectorAll('[data-step]')) b.onclick = () => {
+  // (the slider itself keeps the result within its range)
+  $('speed').value = (parseFloat($('speed').value) + parseFloat(b.dataset.step)).toFixed(2);
+  speedChanged();
+};
+addEventListener('pagehide', storeSpeed);
+
 // Pause between sentences, and so between paragraphs: each sentence is its own clip.
 // Natural, the default, plays the model's own silence (about 0.8 s); the other stops
 // are seconds, down to none. A reader that is running applies it from the next sentence.
@@ -124,11 +145,11 @@ $('pause').onchange = () => chrome.storage.sync.set({ pause: PAUSES[+$('pause').
 $('engine').onchange = save;
 $('lang').onchange = save;
 $('voice').onchange = save;
-$('speed').onchange = save;
 
 // The toolbar click now opens this popup, so reading needs an explicit button.
 // It goes through background.js, which knows how to handle PDF tabs.
 $('read').onclick = async () => {
+  storeSpeed();
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id) return;
   const r = await chrome.runtime.sendMessage({ to: 'background', cmd: 'READ_TAB', tabId: tab.id })

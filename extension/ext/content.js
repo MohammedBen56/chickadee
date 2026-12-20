@@ -243,22 +243,20 @@
     status.style.cssText = 'padding:0 8px;color:#aaa;font-size:12px;white-space:nowrap;display:none;';
     const playBtn = mkBtn('❚❚', 'Play / pause', () => send({ type: 'KL_TOGGLE' }));
     playBtn.id = 'kokoro-play';
-    const speed = document.createElement('select');
-    speed.style.cssText = 'all:unset;cursor:pointer;color:#fff;font-size:12px;padding:0 4px;';
-    [['0.9','0.9x'],['1','1x'],['1.25','1.25x'],['1.5','1.5x'],['1.75','1.75x'],['2','2x']]
-      .forEach(([v,t]) => { const o=document.createElement('option'); o.value=v; o.textContent=t;
-        o.style.color='#000'; if(v==='1') o.selected=true; speed.appendChild(o); });
-    speed.onchange = (e) => send({ type: 'KL_SPEED', speed: parseFloat(e.target.value) });
+    const speedBtn = mkBtn('1.00x', 'Speed', toggleSpeedPanel);
+    speedBtn.id = 'kokoro-speed';
+    // a fixed width, so the bar (and the panel under the pointer) holds still as the number changes
+    speedBtn.style.cssText += 'font-size:12px;min-width:34px;padding:5px 4px;text-align:center;font-variant-numeric:tabular-nums;';
     const grip = document.createElement('span');
     grip.title = 'Drag to move';
     grip.textContent = '⠿';
     grip.style.cssText = 'cursor:grab;color:#777;font-size:13px;padding:0 4px 0 2px;user-select:none;';
     bar.append(
       grip,
-      mkBtn('‹', 'Previous sentence', () => send({ type: 'KL_PREV' })),
+      mkBtn('‹', 'Previous sentence (←)', () => send({ type: 'KL_PREV' })),
       playBtn,
-      mkBtn('›', 'Next sentence', () => send({ type: 'KL_NEXT' })),
-      speed, status,
+      mkBtn('›', 'Next sentence (→)', () => send({ type: 'KL_NEXT' })),
+      speedBtn, status,
       mkBtn('✕', 'Stop', stop)
     );
     document.body.appendChild(bar);
@@ -274,6 +272,7 @@
     y = Math.min(Math.max(0, y), Math.max(0, innerHeight - h));
     bar.style.transform = 'none'; bar.style.bottom = 'auto';
     bar.style.left = x + 'px'; bar.style.top = y + 'px';
+    placeSpeedPanel();
   }
   function makeDraggable(el) {
     chrome.storage.local.get({ barPos: null }, ({ barPos }) => {
@@ -281,7 +280,7 @@
     });
     let drag = null;
     el.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || e.target.closest('button,select')) return;
+      if (e.button !== 0 || e.target.closest('button,#kokoro-speed-panel')) return;
       const r = el.getBoundingClientRect();
       drag = { sx: e.clientX, sy: e.clientY, ox: r.left, oy: r.top, moved: false };
       el.setPointerCapture(e.pointerId);
@@ -319,6 +318,69 @@
     keepInView();                        // the text can widen a bar parked near an edge
   }
   function setPlay(p) { playing = p; const e = document.getElementById('kokoro-play'); if (e) e.textContent = p ? '❚❚' : '▶'; }
+
+  /* ---------- speed ---------- */
+  // The bar's speed button opens a small panel: a slider to get close, and buttons to
+  // fine-tune in tenths and hundredths. It is the same stored number as the popup's, so
+  // a speed found while listening is also the one the next reading starts with.
+  const SPEED_MIN = 0.5, SPEED_MAX = 3;         // the same range as the popup
+  let speed = 1, speedTimer = 0;
+  function showSpeed(v) {
+    speed = v;
+    const btn = document.getElementById('kokoro-speed');
+    if (btn) btn.textContent = v.toFixed(2) + 'x';
+    const slider = document.querySelector('#kokoro-speed-panel input');
+    if (slider) slider.value = String(v);
+  }
+  function pickSpeed(v) {
+    showSpeed(Math.min(SPEED_MAX, Math.max(SPEED_MIN, Math.round(v * 100) / 100)));
+    send({ type: 'KL_SPEED', speed });
+    // Heard at once, stored when the clicking or dragging settles: sync storage allows
+    // only so many writes a minute.
+    clearTimeout(speedTimer);
+    speedTimer = setTimeout(storeSpeed, 250);
+  }
+  function storeSpeed() {
+    if (!speedTimer) return;
+    clearTimeout(speedTimer); speedTimer = 0;
+    chrome.storage.sync.set({ speed });
+  }
+  addEventListener('pagehide', storeSpeed);
+  function toggleSpeedPanel() {
+    const open = document.getElementById('kokoro-speed-panel');
+    if (open) { open.remove(); return; }
+    const panel = document.createElement('div');
+    panel.id = 'kokoro-speed-panel';
+    panel.style.cssText = 'position:absolute;left:0;right:0;box-sizing:border-box;padding:12px 10px 6px;' +
+      'border-radius:16px;background:#1c1c1e;box-shadow:0 6px 22px rgba(0,0,0,.35);cursor:default;';
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    slider.min = String(SPEED_MIN); slider.max = String(SPEED_MAX); slider.step = '0.01';
+    slider.setAttribute('aria-label', 'Speed');
+    slider.style.cssText = 'all:revert;display:block;box-sizing:border-box;width:100%;margin:0 0 6px;' +
+      'color-scheme:dark;accent-color:#fff;cursor:pointer;';
+    slider.oninput = () => pickSpeed(parseFloat(slider.value));
+    slider.onpointerup = () => slider.blur();      // so the arrow keys go back to sentences
+    const steps = document.createElement('div');
+    steps.style.cssText = 'display:flex;';
+    for (const [t, by] of [['−0.1', -0.1], ['−0.01', -0.01], ['+0.01', 0.01], ['+0.1', 0.1]]) {
+      const b = mkBtn(t, by < 0 ? 'Slower' : 'Faster', () => pickSpeed(speed + by));
+      b.style.cssText += 'flex:1;padding:6px 0;text-align:center;font-size:12px;';
+      steps.append(b);
+    }
+    panel.append(slider, steps);
+    bar.append(panel);
+    showSpeed(speed);
+    placeSpeedPanel();
+  }
+  // Above the bar, or below it when the bar has been dragged to the top of the window.
+  function placeSpeedPanel() {
+    const panel = document.getElementById('kokoro-speed-panel');
+    if (!panel) return;
+    const above = bar.getBoundingClientRect().top >= panel.offsetHeight + 8;
+    panel.style.bottom = above ? 'calc(100% + 8px)' : 'auto';
+    panel.style.top = above ? 'auto' : 'calc(100% + 8px)';
+  }
 
   /* ---------- geometry: map a screen point to a sentence ---------- */
   // Rectangles, not text offsets. caretRangeFromPoint + Range.comparePoint drifted
@@ -427,8 +489,9 @@
     makeBar();
     if (frame) {
       withConfig((cfg) => {
+        if (!speedTimer) showSpeed(cfg.speed);   // (else it was just changed and is about to be stored)
         send({ type: 'KL_INIT', sentences: sentences.map(s => s.text.slice(0, 380)),
-               voice: cfg.voice, speed: cfg.speed, engine: cfg.engine, pause: cfg.pause, start: startIndex });
+               voice: cfg.voice, speed, engine: cfg.engine, pause: cfg.pause, start: startIndex });
       });
       return;
     }
@@ -448,8 +511,9 @@
     switch (d.type) {
       case 'KL_READY':
         withConfig((cfg) => {
+          if (!speedTimer) showSpeed(cfg.speed);
           send({ type: 'KL_INIT', sentences: sentences.map(s => s.text.slice(0, 380)),
-                 voice: cfg.voice, speed: cfg.speed, engine: cfg.engine, pause: cfg.pause, start: startIndex });
+                 voice: cfg.voice, speed, engine: cfg.engine, pause: cfg.pause, start: startIndex });
         });
         break;
       case 'KL_SENTENCE':
@@ -487,9 +551,26 @@
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area !== 'sync' || !frame) return;
     if (ch.pause) send({ type: 'KL_PAUSE', pause: ch.pause.newValue ?? 'natural' });
+    // (a change still being made on this bar wins over one arriving from storage)
+    if (ch.speed && !speedTimer) { showSpeed(ch.speed.newValue ?? 1); send({ type: 'KL_SPEED', speed }); }
     if (!(ch.engine || ch.voice || ch.phononVoice)) return;
     withConfig((cfg) => send({ type: 'KL_MODEL', engine: cfg.engine, voice: cfg.voice }));
   });
+
+  // Keys while a page is being read. Left and right arrows go to the previous and next
+  // sentence. Space, after a click on the bar, always plays or pauses: the button clicked
+  // last still has the focus, and would otherwise be pressed again. Keys are left alone while
+  // typing, on a slider or menu, and with a modifier (Alt+Left is the browser's Back).
+  addEventListener('keydown', (e) => {
+    if (!frame || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const at = e.composedPath()[0];
+    if (at.isContentEditable || at.closest?.('input,textarea,select,[role="slider"],[role="textbox"]')) return;
+    const type = e.key === 'ArrowLeft' ? 'KL_PREV' : e.key === 'ArrowRight' ? 'KL_NEXT'
+      : e.key === ' ' && at.closest?.('#kokoro-bar') ? 'KL_TOGGLE' : null;
+    if (!type) return;
+    e.preventDefault(); e.stopPropagation();
+    if (!e.repeat) send({ type });                 // held down: one sentence, not a run of them
+  }, true);
 
   function handle(action) {
     if (action === 'READ') start();
